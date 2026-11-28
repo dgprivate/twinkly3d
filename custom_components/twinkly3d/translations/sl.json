@@ -1,0 +1,11 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {"title": "Twinkly 3D", "description": "IP naslov Twinkly krmilnika. Naprava drži en sam žeton, zato mora biti ta integracija edina prijavljena nanjo: odstrani vgrajeno Twinkly integracijo za isto napravo.", "data": {"host": "Naslov"}},
+      "confirm": {"title": "Twinkly 3D", "description": "Dodam {name}? Najprej odstrani vgrajeno Twinkly integracijo za to napravo: naprava drži en sam žeton in integraciji bi si ga jemali."}
+    },
+    "error": {"cannot_connect": "Naprava ni dosegljiva."},
+    "abort": {"already_configured": "Že nastavljeno.", "cannot_connect": "Naprava ni dosegljiva."}
+  }
+}

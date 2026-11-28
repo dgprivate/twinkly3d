@@ -1,0 +1,14 @@
+{
+  "domain": "twinkly3d",
+  "name": "Twinkly 3D",
+  "codeowners": ["@dgprivate"],
+  "config_flow": true,
+  "dependencies": ["http", "frontend", "websocket_api"],
+  "dhcp": [{"hostname": "twinkly_*"}, {"hostname": "twinkly-*"}],
+  "documentation": "https://github.com/dgprivate/twinkly3d",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/dgprivate/twinkly3d/issues",
+  "requirements": [],
+  "version": "1.0.0"
+}

@@ -1,0 +1,11 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {"title": "Twinkly 3D", "description": "IP address of the Twinkly controller. It must be the only thing logged in to it: the device keeps one token, so remove Home Assistant's own Twinkly integration for the same device.", "data": {"host": "Host"}},
+      "confirm": {"title": "Twinkly 3D", "description": "Add {name}? Remove Home Assistant's own Twinkly integration for this device first: the device keeps one token and the two would take it from each other."}
+    },
+    "error": {"cannot_connect": "Cannot reach the device."},
+    "abort": {"already_configured": "Already configured.", "cannot_connect": "Cannot reach the device."}
+  }
+}

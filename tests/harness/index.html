@@ -1,0 +1,34 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>twinkly3d card harness</title>
+<style>body{margin:0;background:#111;color:#eee;font-family:system-ui,sans-serif} .p{max-width:1400px;margin:0 auto;padding:8px}</style>
+</head><body><div class="p"><twinkly3d-card id="c"></twinkly3d-card></div>
+<script type="module">
+import "/custom_components/twinkly3d/frontend/twinkly3d-card.js";
+const layout = (await (await fetch("/tests/layout-tws700.json")).json()).coordinates.map(p => [p.x, p.y, p.z]);
+const state = {
+  animations: [], movies: [{id:0,name:"Molten Rainbow",frames:230,fps:23},{id:1,name:"Rainbow",frames:75,fps:15}],
+  available_frames: 1139, max_capacity: 1449, current: {mode:"movie", id:1}, uploads: {}, log: [],
+};
+window.__fake = state;
+const info = () => ({ entry_id:"E", name:"Twinkly Tree", leds:700, bytes_per_led:4, measured_fps:28.6, layout,
+  animations: structuredClone(state.animations), movies: structuredClone(state.movies), available_frames: state.available_frames,
+  max_capacity: state.max_capacity, max_movies:55, current: state.current, rt_active:false });
+const connection = { async sendMessagePromise(m) {
+  state.log.push(m.type);
+  switch (m.type) {
+    case "twinkly3d/info": return info();
+    case "twinkly3d/animation/save": { const a = structuredClone(m.animation); a.id = a.id || "A" + (state.animations.length+1); state.animations = state.animations.filter(x=>x.id!==a.id).concat([a]); return a; }
+    case "twinkly3d/rt/frame": state.rtFrames = (state.rtFrames||0)+1; state.lastFrameLen = atob(m.data).length; return null;
+    case "twinkly3d/rt/stop": state.rtStopped = true; return null;
+    case "twinkly3d/upload/begin": state.uploads.u = {meta:m, got:0}; return {upload_id:"u"};
+    case "twinkly3d/upload/chunk": state.uploads.u.got += atob(m.data).length; return {};
+    case "twinkly3d/upload/commit": { const u = state.uploads.u; const mv = {id: state.movies.length, name: u.meta.name, frames: u.meta.frames, fps: u.meta.fps}; state.movies.push(mv); state.available_frames -= u.meta.frames + 3; state.current = {mode:"movie", id: mv.id}; state.uploadedBytes = u.got; return {movie: mv, ...info()}; }
+    case "twinkly3d/movie/play": state.current = {mode:"movie", id:m.movie_id}; return info();
+    default: throw {code:"unknown", message:m.type};
+  }
+}};
+const c = document.getElementById("c");
+c.setConfig({});
+c.hass = { connection, states:{} };
+</script></body></html>
