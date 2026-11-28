@@ -1,7 +1,6 @@
 """Twinkly 3D: the tree, its 3D layout, and an animation editor in Home Assistant."""
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 
@@ -13,6 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
 from .const import CARD_URL, DOMAIN, PLATFORMS
 from .coordinator import TwinklyCoordinator
@@ -28,7 +28,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     store = AnimationStore(hass)
     await store.async_load()
     hass.data[DOMAIN] = {"store": store, "uploads": {}}
-    version = json.loads((Path(__file__).parent / "manifest.json").read_text())["version"]
+    # The loader has already read the manifest; reading it again here would
+    # be blocking file I/O in the event loop.
+    version = (await async_get_integration(hass, DOMAIN)).version
     await hass.http.async_register_static_paths(
         [StaticPathConfig(CARD_URL, str(FRONTEND), cache_headers=False)]
     )
