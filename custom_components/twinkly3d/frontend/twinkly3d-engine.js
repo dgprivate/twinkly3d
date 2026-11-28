@@ -550,7 +550,12 @@ export const QUICK = [
   { id: "spiral", name: "Spirala", icon: "mdi:rotate-3d-variant", colors: ["#ff0000", "#00b030"], maxColors: 4, speed: 0.4,
     amount: { label: "Pasovi", min: 1, max: 6, step: 1, d: 2 },
     build: (q) => [L_("spiral", { colors: q.colors, bands: q.amount, turns: 1.5, speed: sp(q.speed, 0.05, 0.8) })] },
-  { id: "rainbow", name: "Mavrica", icon: "mdi:looks", speed: 0.4,
+  // Flows from the top down: renderer value is axis*repeat - t*speed, so a
+  // negative speed moves each hue towards lower heights.
+  { id: "rainbow_down", name: "Mavrica po višini", icon: "mdi:arrow-down-bold", speed: 0.4,
+    amount: { label: "Ponovitve", min: 1, max: 4, step: 1, d: 1 },
+    build: (q) => [L_("rainbow", { axis: "h", repeat: q.amount, speed: -sp(q.speed, 0.05, 0.8) })] },
+  { id: "rainbow", name: "Mavrica okoli", icon: "mdi:looks", speed: 0.4,
     amount: { label: "Ponovitve", min: 1, max: 4, step: 1, d: 1 },
     build: (q) => [L_("rainbow", { axis: "a", repeat: q.amount, speed: sp(q.speed, 0.05, 0.8) })] },
   { id: "snow", name: "Sneženje", icon: "mdi:snowflake", colors: ["#001a40", "#ffffff"], maxColors: 2, colorLabels: ["Nebo", "Sneg"], speed: 0.35,

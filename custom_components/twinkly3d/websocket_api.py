@@ -54,6 +54,7 @@ def _movies_payload(c: TwinklyCoordinator) -> dict[str, Any]:
         "max_capacity": m.get("max_capacity"),
         "max_movies": m.get("max"),
         "current": c.data["summary"].get("led_mode", {}),
+        "color": c.data["summary"].get("color", {}),
     }
 
 

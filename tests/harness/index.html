@@ -25,7 +25,7 @@ const state = {
 window.__fake = state;
 const info = () => ({ entry_id:"E", name:"Twinkly Tree", leds:700, bytes_per_led:4, measured_fps:28.6, layout,
   animations: structuredClone(state.animations), movies: structuredClone(state.movies), available_frames: state.available_frames,
-  max_capacity: state.max_capacity, max_movies:55, current: state.current, rt_active:false });
+  max_capacity: state.max_capacity, max_movies:55, current: state.current, color: {red:255,green:120,blue:0,white:0}, rt_active:false });
 const connection = { async sendMessagePromise(m) {
   state.log.push(m.type);
   switch (m.type) {

@@ -48,6 +48,8 @@ canvas.tree { width:100%; height:100%; display:block; }
 .pill.on .dot { width:8px; height:8px; border-radius:50%; background:#fff; animation: blink 1s infinite; }
 @keyframes blink { 50% { opacity:.25 } }
 .round { width:44px; height:44px; border-radius:50%; background:rgba(0,0,0,.45); color:#fff; border:1px solid rgba(255,255,255,.18); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; backdrop-filter: blur(6px); }
+.chip.src { cursor:pointer; font: inherit; font-size:13px; }
+.stagemsg { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(80%, 340px); padding:14px 16px; border-radius:14px; background:rgba(0,0,0,.6); color:#e6edf3; font-size:14px; line-height:1.4; text-align:center; backdrop-filter: blur(6px); pointer-events:none; }
 .round:active, .pill:active, button:active, .tile:active, .sw:active { transform: scale(.96); }
 
 /* ---------- panel */
@@ -181,6 +183,9 @@ class Twinkly3dCard extends HTMLElement {
     this.busy = null;
     this.dirty = false;
     this._sprites = new Map();
+    // What the 3D view shows: 'tree' mirrors what the tree is doing, 'draft'
+    // is what is being edited.  Opening the card shows the tree.
+    this.source = "tree";
   }
 
   setConfig(config) { this.config = config || {}; }
@@ -228,6 +233,37 @@ class Twinkly3dCard extends HTMLElement {
   now() { return this.playing ? (performance.now() - this.t0) / 1000 : this.tPaused; }
   restart() { this.t0 = performance.now(); this.tPaused = 0; }
 
+  // Any edit means the user wants to see their draft.
+  useDraft() {
+    if (this.source === "draft") return;
+    this.source = "draft";
+    this.renderStageOverlay();
+  }
+
+  // What the tree is doing, as something the view can draw.  Only what can be
+  // known is drawn: a movie made here is rendered from its saved recipe, a
+  // static colour is that colour.  Twinkly does not let a movie's frames be
+  // read back (measured: movies/<id> is 404, led/movie/full returns only a
+  // count), so for the app's own movies the view says so instead of guessing.
+  treeView() {
+    const cur = this.info.current || {};
+    if (cur.mode === "off") return { fill: [0, 0, 0], label: "Smreka je ugasnjena" };
+    if (cur.mode === "color") {
+      const c = this.info.color || {};
+      const w = (c.white || 0) / 255;
+      return { fill: [Math.min(1, (c.red || 0) / 255 + w), Math.min(1, (c.green || 0) / 255 + w), Math.min(1, (c.blue || 0) / 255 + w)], label: "Smreka: ena barva" };
+    }
+    if (cur.mode === "movie") {
+      const m = this.info.movies.find((x) => x.id === cur.id);
+      const spec = m && (this.info.animations || []).find((a) => a.movie_uid && a.movie_uid === m.unique_id);
+      if (spec) return { anim: spec, label: `Smreka: ${m.name}` };
+      return { label: `Smreka: ${m?.name || "animacija"}`, msg: `„${m?.name || "Ta animacija"}“ ni narejena tukaj. Twinkly njenih barv ne izda, zato je ne morem pokazati.` };
+    }
+    if (cur.mode === "effect") return { label: "Smreka: vgrajeni efekt", msg: "Vgrajenih efektov Twinkly ne izda, zato jih ne morem pokazati." };
+    if (cur.mode === "rt") return { label: "Smreka: predogled v živo", msg: "Smreko trenutno krmili predogled v živo." };
+    return { label: `Smreka: ${cur.mode || "?"}`, msg: "Tega načina ne morem pokazati." };
+  }
+
   snapshot() {
     this.history.push(JSON.stringify(this.anim));
     if (this.history.length > 40) this.history.shift();
@@ -243,11 +279,13 @@ class Twinkly3dCard extends HTMLElement {
   // Something about the animation changed.  `structural`: re-render the panel.
   changed(structural = false) {
     this.dirty = true;
+    this.useDraft();
     if (structural) this.renderContent();
     this.renderActions();
   }
 
   setQuick(q) {
+    this.useDraft();
     this.quick = q;
     const keep = this.anim.id ? { id: this.anim.id, name: this.anim.name } : null;
     this.anim = E.quickAnimation(q);
@@ -348,8 +386,17 @@ class Twinkly3dCard extends HTMLElement {
     const W = Math.round(c.clientWidth * dpr), H = Math.round(c.clientHeight * dpr);
     if (!W || !H) return;
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
-    E.renderFrame(this.anim, this.L, this.now(), this.rgb);
+    const tv = !this.live && this.source === "tree" ? this.treeView() : null;
+    if (tv && !tv.anim) {
+      for (let i = 0; i < this.L.n; i++) this.rgb.set(tv.fill || [0, 0, 0], i * 3);
+    } else {
+      E.renderFrame(tv ? tv.anim : this.anim, this.L, this.now(), this.rgb);
+    }
     this.pushLive();
+    if (this.stageMsg) {
+      const m = tv?.msg || "";
+      if (this.stageMsg.textContent !== m) { this.stageMsg.textContent = m; this.stageMsg.style.display = m ? "" : "none"; }
+    }
     const ctx = c.getContext("2d");
     ctx.clearRect(0, 0, W, H);
     const P = this.proj(W, H);
@@ -491,6 +538,7 @@ class Twinkly3dCard extends HTMLElement {
         const [a, b] = [...ptrs.values()];
         pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), zoom: this.view.zoom };
       } else if (this.tab === "paint") {
+        this.useDraft();
         this.snapshot();
         this.paintAt(ev);
       } else if (performance.now() - lastTap < 300) {
@@ -561,6 +609,7 @@ class Twinkly3dCard extends HTMLElement {
       <div class="ov tl"></div>
       <div class="ov bl"></div>
       <div class="ov br"></div>
+      <div class="stagemsg" style="display:none"></div>
     </section>
     <section class="panel">
       ${tabs("top")}
@@ -574,6 +623,7 @@ class Twinkly3dCard extends HTMLElement {
   <div class="toast"></div>
 </ha-card>`;
     this.canvas = root.querySelector("canvas.tree");
+    this.stageMsg = root.querySelector(".stagemsg");
     this.bindStage();
     root.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => this.setTab(b.dataset.tab)));
     root.querySelector(".sheet-bg").addEventListener("click", () => this.closeSheet());
@@ -591,20 +641,16 @@ class Twinkly3dCard extends HTMLElement {
     this.renderActions();
   }
 
-  currentOnTree() {
-    const cur = this.info.current || {};
-    if (cur.mode === "movie") return this.info.movies.find((m) => m.id === cur.id)?.name || "animacija";
-    return { off: "ugasnjena", color: "ena barva", effect: "vgrajeni efekt", rt: "predogled", demo: "demo", playlist: "playlist" }[cur.mode] || cur.mode || "?";
-  }
 
   renderStageOverlay() {
     const r = this.shadowRoot;
     const tl = r.querySelector(".ov.tl"), bl = r.querySelector(".ov.bl"), br = r.querySelector(".ov.br");
     if (!tl) return;
     tl.innerHTML = `
-      <span class="chip">${icon("mdi:pine-tree")} ${this.live ? "Smreka kaže to, kar vidiš" : `Na smreki: ${esc(this.currentOnTree())}`}</span>
+      <button class="chip src" title="Preklopi: kaj dela smreka / tvoj osnutek">${this.live ? `${icon("mdi:pine-tree")} Smreka kaže tvoj osnutek` : this.source === "tree" ? `${icon("mdi:pine-tree")} ${esc(this.treeView().label)}` : `${icon("mdi:pencil-outline")} Osnutek · tapni za smreko`}</button>
       <button class="pill ${this.live ? "on" : ""}" title="Kar vidiš tu, takoj tudi na smreki">${this.live ? `<span class="dot"></span> V živo` : `${icon("mdi:broadcast")} Na smreki v živo`}</button>`;
-    tl.querySelector(".pill").addEventListener("click", () => this.setLive(!this.live));
+    tl.querySelector(".pill").addEventListener("click", () => { if (!this.live) this.source = "draft"; this.setLive(!this.live); });
+    tl.querySelector(".src").addEventListener("click", () => { if (this.live) return; this.source = this.source === "tree" ? "draft" : "tree"; this.renderStageOverlay(); });
     bl.innerHTML = `<button class="round play" title="${this.playing ? "Ustavi" : "Predvajaj"}">${icon(this.playing ? "mdi:pause" : "mdi:play")}</button>`;
     bl.querySelector(".play").addEventListener("click", () => {
       if (this.playing) { this.tPaused = this.now(); this.playing = false; }
@@ -695,6 +741,7 @@ ${isQuick && def ? this.quickControls(def) : `<div class="sec muted">To je tvoja
     if (a.quick) this.quick = { ...a.quick };
     this.sel.scene = 0;
     this.dirty = false;
+    this.useDraft();
     this.restart();
     this.renderContent();
     this.renderActions();
@@ -851,7 +898,7 @@ ${this.libraryHtml()}`;
       catch (e) { this.toast(e.message || e.code, true); }
     }));
     el.querySelectorAll("[data-play]").forEach((b) => b.addEventListener("click", async () => {
-      try { if (this.live) await this.setLive(false); Object.assign(this.info, await this.ws("twinkly3d/movie/play", { movie_id: +b.dataset.play })); this.renderStageOverlay(); this.renderContent(); }
+      try { if (this.live) await this.setLive(false); Object.assign(this.info, await this.ws("twinkly3d/movie/play", { movie_id: +b.dataset.play })); this.source = "tree"; this.renderStageOverlay(); this.renderContent(); }
       catch (e) { this.toast(e.message || e.code, true); }
     }));
     el.querySelector("[data-clearall]")?.addEventListener("click", async () => {
@@ -971,6 +1018,7 @@ ${this.libraryHtml()}`;
     try {
       if (this.live) await this.setLive(false);
       Object.assign(this.info, await this.ws("twinkly3d/movie/play", { movie_id: m.id }));
+      this.source = "tree";
       this.renderStageOverlay();
       this.toast(`Na smreki: ${name}`);
     } catch (e) { this.toast(e.message || e.code, true); }
@@ -1018,6 +1066,8 @@ ${this.libraryHtml()}`;
       this.busy = null;
       await this.refresh(true);
       if (this.tab === "effects") this.renderContent();
+      this.source = "tree";
+      this.renderStageOverlay();
       this.toast(res.movie ? `Na smreki: ${res.movie.name}` : "Naloženo.");
     } catch (e) {
       this.busy = null;

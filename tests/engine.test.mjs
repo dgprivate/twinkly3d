@@ -114,3 +114,14 @@ test("every quick effect builds a valid, seamless animation at both speed ends",
     }
   }
 });
+
+test("'Mavrica po višini' moves downwards", () => {
+  const def = E.QUICK.find((d) => d.id === "rainbow_down");
+  const a = E.quickAnimation(E.quickDefaults(def));
+  // Track the hue at the LED nearest the middle of the tree: a pattern moving
+  // down means the colour seen there now is the one that was higher up before.
+  // Equivalent check on the layer: speed must be negative on the height axis.
+  const layer = a.scenes[0].layers[0];
+  assert.equal(layer.params.axis, "h");
+  assert.ok(layer.params.speed < 0);
+});
