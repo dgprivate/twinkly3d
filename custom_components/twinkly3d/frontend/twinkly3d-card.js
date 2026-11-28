@@ -1,14 +1,20 @@
-// Twinkly 3D editor card.
+// Twinkly 3D editor card -- three modes behind tabs:
+//
+//   Efekti   one tap starts an effect; only colours, speed and one amount
+//   Barvaj   the tree large, a palette and a brush
+//   Napredno scenes and layers, for whoever wants to build something
+//
+// The tree stays visible in every mode.  Mobile first: the card fills the
+// screen, the tabs sit under the thumb, inputs are 16px, targets >= 44px.
 //
 //   type: custom:twinkly3d-card
 //   entry_id: ...        (optional; the first Twinkly 3D device otherwise)
-//
-// Mobile first: everything is reachable with a thumb, inputs are 16px so iOS
-// does not zoom, tap targets are at least 44px.
 import * as E from "./twinkly3d-engine.js";
 
 const LIVE_FPS = 20;
-const CHUNK = 600 * 1024; // raw bytes per upload message (base64 ~800 kB)
+const CHUNK = 600 * 1024;
+const PALETTE = ["#ff0000", "#ff6a00", "#ffd000", "#00c040", "#00e5ff", "#0044ff", "#8a2be2", "#ff2d95", "#ffd9a0", "#ffffff"];
+const BRUSH = { S: 14, M: 26, L: 46 };
 
 const b64 = (u8) => {
   let s = "";
@@ -17,61 +23,138 @@ const b64 = (u8) => {
 };
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const icon = (name) => `<ha-icon icon="${name}"></ha-icon>`;
+// A slider value as the slider's step shows it: 0.35, not 0.35000000000000003.
+const fmt = (v, step = 1) => { const d = String(step).includes(".") ? String(step).split(".")[1].length : 0; return Number(v).toFixed(d); };
 
 const STYLE = `
-:host { display:block; }
-ha-card { overflow:hidden; }
-.wrap { display:flex; flex-direction:column; gap:10px; padding:10px; }
-.row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-.grow { flex:1 1 auto; min-width:0; }
-button, select, input[type=text], input[type=number] {
-  font: inherit; font-size:16px; min-height:44px; border-radius:10px;
-  border:1px solid var(--divider-color,#444); background:var(--card-background-color,#1c1c1c);
-  color:var(--primary-text-color,#eee); padding:0 12px; box-sizing:border-box;
-}
-button { cursor:pointer; touch-action:manipulation; }
-button:active { transform:scale(.97); filter:brightness(1.3); }
-button.primary { background:var(--primary-color,#03a9f4); color:#fff; border-color:transparent; }
-button.on { background:#e53935; color:#fff; border-color:transparent; }
-button.danger { border-color:#e53935; color:#ff6b6b; }
-button.sm { min-height:44px; min-width:44px; padding:0 8px; }
-button[disabled] { opacity:.4; }
-input[type=color] { width:44px; height:44px; padding:0; border:none; background:none; border-radius:10px; }
-input[type=range] { flex:1; min-width:120px; height:44px; }
-.stage { position:relative; width:100%; aspect-ratio: 3 / 4; max-height:62vh; background:radial-gradient(ellipse at 50% 80%, #1b2433, #07090d 70%); border-radius:12px; touch-action:none; overflow:hidden; }
-canvas { width:100%; height:100%; display:block; }
-.hud { position:absolute; left:8px; top:8px; right:8px; display:flex; justify-content:space-between; pointer-events:none; font-size:12px; color:#9ab; }
-.hud b { color:#fff; }
-.tools { position:absolute; right:8px; bottom:8px; display:flex; flex-direction:column; gap:6px; }
-.tools button { background:rgba(0,0,0,.55); border-color:rgba(255,255,255,.2); }
-.tools button.sel { background:var(--primary-color,#03a9f4); }
-.chips { display:flex; gap:6px; overflow-x:auto; padding-bottom:4px; }
-.chip { flex:0 0 auto; min-height:44px; padding:0 14px; border-radius:22px; }
-.chip.sel { background:var(--primary-color,#03a9f4); color:#fff; border-color:transparent; }
-.layer { border:1px solid var(--divider-color,#444); border-radius:12px; overflow:hidden; }
-.layer.sel { border-color:var(--primary-color,#03a9f4); }
-.lhead { display:flex; align-items:center; gap:6px; padding:4px 6px; }
-.lhead .name { flex:1; min-height:44px; display:flex; align-items:center; gap:8px; cursor:pointer; font-size:16px; }
-.lbody { padding:6px 10px 12px; display:flex; flex-direction:column; gap:8px; border-top:1px solid var(--divider-color,#333); }
-.field { display:flex; flex-direction:column; gap:2px; }
-.field label { font-size:13px; color:var(--secondary-text-color,#aaa); }
-.field .ctl { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-.val { min-width:46px; text-align:right; font-variant-numeric:tabular-nums; font-size:14px; }
-.sw { width:22px; height:22px; border-radius:50%; display:inline-block; border:1px solid #fff4; }
-.muted { color:var(--secondary-text-color,#999); font-size:13px; }
-.bar { height:8px; background:#333; border-radius:4px; overflow:hidden; }
-.bar i { display:block; height:100%; background:var(--primary-color,#03a9f4); }
-.movie { display:flex; align-items:center; gap:8px; padding:4px 0; border-bottom:1px solid var(--divider-color,#2a2a2a); }
-.movie.cur .mn { color:var(--primary-color,#03a9f4); font-weight:600; }
-.mn { flex:1; }
-details > summary { min-height:44px; display:flex; align-items:center; cursor:pointer; font-weight:600; }
-.err { color:#ff6b6b; font-size:14px; }
-.ok { color:#66bb6a; font-size:14px; }
-.addmenu { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px,1fr)); gap:6px; }
+:host { display:block; --t3d-r: 14px; }
+ha-card { display:block; overflow:hidden; position:relative; }  /* the sheet is positioned against it */
+* { box-sizing:border-box; }
+.layout { display:flex; flex-direction:column; height: calc(100dvh - var(--header-height, 56px) - 16px); min-height:560px; }
+
+/* ---------- stage */
+.stage { position:relative; flex:0 0 42%; background: radial-gradient(ellipse at 50% 85%, #16202c 0%, #0a0d12 65%, #06070a 100%); touch-action:none; overflow:hidden; transition: flex-basis .25s ease; }
+.layout.paint .stage { flex-basis:58%; }
+canvas.tree { width:100%; height:100%; display:block; }
+.ov { position:absolute; display:flex; gap:8px; align-items:center; pointer-events:none; }
+.ov > * { pointer-events:auto; }
+.ov.tl { left:10px; top:10px; right:10px; justify-content:space-between; }
+.ov.bl { left:10px; bottom:10px; }
+.ov.br { right:10px; bottom:10px; }
+.chip { display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px; border-radius:16px; font-size:13px; background:rgba(0,0,0,.45); color:#dfe6ee; border:1px solid rgba(255,255,255,.12); backdrop-filter: blur(6px); max-width:55%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.pill { height:40px; padding:0 14px; border-radius:20px; font-size:14px; font-weight:500; background:rgba(0,0,0,.45); color:#fff; border:1px solid rgba(255,255,255,.18); backdrop-filter: blur(6px); display:inline-flex; align-items:center; gap:8px; cursor:pointer; }
+.pill.on { background:#d32f2f; border-color:transparent; }
+.pill.on .dot { width:8px; height:8px; border-radius:50%; background:#fff; animation: blink 1s infinite; }
+@keyframes blink { 50% { opacity:.25 } }
+.round { width:44px; height:44px; border-radius:50%; background:rgba(0,0,0,.45); color:#fff; border:1px solid rgba(255,255,255,.18); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; backdrop-filter: blur(6px); }
+.round:active, .pill:active, button:active, .tile:active, .sw:active { transform: scale(.96); }
+
+/* ---------- panel */
+.panel { flex:1 1 auto; display:flex; flex-direction:column; min-height:0; background: var(--card-background-color); }
+.content { flex:1 1 auto; overflow-y:auto; padding:14px 14px 8px; -webkit-overflow-scrolling: touch; }
+.actionbar { flex:0 0 auto; display:flex; gap:8px; align-items:center; padding:10px 14px; border-top:1px solid var(--divider-color); }
+.tabs { display:flex; border-top:1px solid var(--divider-color); background: var(--card-background-color); }
+.tabs button { flex:1; height:58px; border:none; background:none; color: var(--secondary-text-color); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; font-size:12px; cursor:pointer; }
+.tabs button.sel { color: var(--primary-color); }
+.tabs button.sel ha-icon { background: color-mix(in srgb, var(--primary-color) 18%, transparent); border-radius:14px; padding:2px 16px; }
+.tabs.top { display:none; }
+
+h3 { margin:6px 0 10px; font-size:15px; font-weight:600; color: var(--primary-text-color); }
+h3 .sub { font-weight:400; color: var(--secondary-text-color); font-size:13px; margin-left:6px; }
+.sec { margin-bottom:18px; }
+.muted { color: var(--secondary-text-color); font-size:13px; }
+
+button.btn { height:48px; padding:0 18px; border-radius:24px; font: inherit; font-size:15px; font-weight:500; cursor:pointer; border:1px solid var(--divider-color); background:none; color: var(--primary-text-color); display:inline-flex; align-items:center; justify-content:center; gap:8px; }
+button.btn.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color:transparent; flex:1; }
+button.btn.danger { color: var(--error-color, #db4437); border-color: color-mix(in srgb, var(--error-color, #db4437) 50%, transparent); }
+button.btn.icon { width:48px; padding:0; flex:0 0 auto; }
+button.btn[disabled] { opacity:.45; pointer-events:none; }
+.progress { position:relative; overflow:hidden; }
+.progress i { position:absolute; left:0; top:0; bottom:0; background: rgba(255,255,255,.22); }
+
+/* effect gallery */
+.grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap:10px; }
+.tile { border-radius: var(--t3d-r); border:2px solid transparent; background: var(--secondary-background-color, #222); padding:6px 6px 8px; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:6px; }
+.tile.sel { border-color: var(--primary-color); }
+.tile canvas { width:100%; aspect-ratio: 4/5; border-radius:10px; background:#07090d; display:block; }
+.tile span { font-size:13px; color: var(--primary-text-color); text-align:center; }
+.mine { display:flex; gap:8px; overflow-x:auto; padding-bottom:4px; }
+.mine button { flex:0 0 auto; height:40px; padding:0 14px; border-radius:20px; border:1px solid var(--divider-color); background:none; color: var(--primary-text-color); font-size:14px; display:inline-flex; gap:6px; align-items:center; cursor:pointer; }
+.mine button.sel { border-color: var(--primary-color); color: var(--primary-color); }
+
+/* controls */
+.ctlrow { display:flex; align-items:center; gap:12px; min-height:52px; }
+.ctlrow > label { flex:0 0 92px; font-size:14px; color: var(--secondary-text-color); }
+.ctlrow input[type=range] { flex:1; min-width:0; height:44px; accent-color: var(--primary-color); }
+.ctlrow .val { flex:0 0 44px; text-align:right; font-variant-numeric: tabular-nums; font-size:14px; }
+.ends { display:flex; justify-content:space-between; font-size:11px; color: var(--secondary-text-color); margin:-10px 56px 0 104px; }
+.swatches { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.sw { position:relative; width:44px; height:44px; border-radius:50%; border:2px solid rgba(255,255,255,.25); cursor:pointer; overflow:hidden; padding:0; }
+.sw.sel { outline:3px solid var(--primary-color); outline-offset:2px; }
+.sw input { position:absolute; inset:0; opacity:0; width:100%; height:100%; cursor:pointer; }
+.sw.add, .sw.rem { display:flex; align-items:center; justify-content:center; background:none; color: var(--secondary-text-color); border-style:dashed; }
+.swl { font-size:11px; color: var(--secondary-text-color); text-align:center; margin-top:2px; }
+.swwrap { display:flex; flex-direction:column; align-items:center; }
+.seg { display:inline-flex; border:1px solid var(--divider-color); border-radius:22px; overflow:hidden; }
+.seg button { height:44px; min-width:52px; padding:0 14px; border:none; background:none; color: var(--primary-text-color); font-size:14px; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
+.seg button.sel { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+.wrap { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.switch { display:inline-flex; align-items:center; gap:10px; min-height:44px; font-size:14px; cursor:pointer; }
+.switch input { width:20px; height:20px; accent-color: var(--primary-color); }
+input[type=text] { height:48px; border-radius:12px; border:1px solid var(--divider-color); background:none; color: var(--primary-text-color); padding:0 14px; font: inherit; font-size:16px; width:100%; }
+select { height:44px; border-radius:12px; border:1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); padding:0 10px; font: inherit; font-size:16px; }
+
+/* advanced */
+.scenes { display:flex; gap:8px; overflow-x:auto; padding-bottom:4px; }
+.scenes button { flex:0 0 auto; height:44px; padding:0 14px; border-radius:22px; border:1px solid var(--divider-color); background:none; color: var(--primary-text-color); font-size:14px; cursor:pointer; }
+.scenes button.sel { background: var(--primary-color); color: var(--text-primary-color,#fff); border-color:transparent; }
+.stepper { display:inline-flex; align-items:center; border:1px solid var(--divider-color); border-radius:22px; }
+.stepper button { width:44px; height:44px; border:none; background:none; color: var(--primary-text-color); font-size:20px; cursor:pointer; }
+.stepper span { min-width:56px; text-align:center; font-variant-numeric: tabular-nums; }
+.layers { display:flex; flex-direction:column-reverse; gap:8px; }
+.lrow { display:flex; align-items:center; gap:10px; min-height:56px; padding:0 6px 0 12px; border-radius:12px; background: var(--secondary-background-color, #222); cursor:pointer; }
+.lrow .nm { flex:1; display:flex; align-items:center; gap:8px; font-size:15px; }
+.lrow.off .nm { opacity:.45; }
+.dots { display:inline-flex; gap:3px; }
+.dots i { width:12px; height:12px; border-radius:50%; display:inline-block; border:1px solid rgba(255,255,255,.25); }
+.lrow .eye { width:44px; height:44px; border:none; background:none; color: var(--secondary-text-color); cursor:pointer; }
+details { border-top:1px solid var(--divider-color); }
+details > summary { min-height:52px; display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:500; list-style:none; }
+details > summary::-webkit-details-marker { display:none; }
+details > summary ha-icon { color: var(--secondary-text-color); }
+.movie { display:flex; align-items:center; gap:8px; min-height:48px; border-bottom:1px solid var(--divider-color); }
+.movie .mn { flex:1; }
+.movie.cur .mn { color: var(--primary-color); font-weight:600; }
+.bar { height:6px; border-radius:3px; background: var(--divider-color); overflow:hidden; margin:6px 0 10px; }
+.bar i { display:block; height:100%; background: var(--primary-color); }
+
+/* bottom sheet */
+.sheet-bg { position:absolute; inset:0; background:rgba(0,0,0,.35); opacity:0; pointer-events:none; transition: opacity .2s; z-index:5; }
+.sheet { position:absolute; left:0; right:0; bottom:0; max-height:62%; display:flex; flex-direction:column; background: var(--card-background-color); border-radius:18px 18px 0 0; box-shadow: 0 -8px 24px rgba(0,0,0,.4); transform: translateY(105%); transition: transform .25s ease; z-index:6; }
+.sheet.open { transform:none; }
+.sheet-bg.open { opacity:1; pointer-events:auto; }
+.sheet .grab { width:40px; height:4px; border-radius:2px; background: var(--divider-color); margin:8px auto 2px; }
+.sheet .sh { display:flex; align-items:center; gap:6px; padding:4px 8px 8px 16px; border-bottom:1px solid var(--divider-color); }
+.sheet .sh b { flex:1; font-size:16px; }
+.sheet .sb { overflow-y:auto; padding:10px 16px 18px; }
+.types { display:grid; grid-template-columns: repeat(auto-fill, minmax(140px,1fr)); gap:8px; }
+.types button { height:52px; border-radius:12px; border:1px solid var(--divider-color); background:none; color: var(--primary-text-color); font-size:14px; display:flex; align-items:center; gap:8px; padding:0 12px; cursor:pointer; text-align:left; }
+
+.toast { position:absolute; left:50%; bottom:140px; transform: translateX(-50%) translateY(20px); background: #323232; color:#fff; padding:10px 16px; border-radius:20px; font-size:14px; opacity:0; transition: all .25s; pointer-events:none; z-index:7; max-width:90%; text-align:center; }
+.toast.show { opacity:1; transform: translateX(-50%); }
+.toast.err { background: var(--error-color, #db4437); }
+
 @media (min-width: 900px) {
-  .wrap { display:grid; grid-template-columns: minmax(360px, 1fr) minmax(360px, 1fr); align-items:start; }
-  .left { position:sticky; top:8px; }
-  .stage { max-height:78vh; }
+  .layout { flex-direction:row; height: calc(100dvh - var(--header-height, 56px) - 16px); }
+  .stage, .layout.paint .stage { flex: 1 1 58%; }
+  .panel { flex: 0 0 42%; max-width:560px; border-left:1px solid var(--divider-color); }
+  .tabs.bottom { display:none; }
+  .tabs.top { display:flex; order:-1; border-top:none; border-bottom:1px solid var(--divider-color); }
+  .tabs.top button { height:52px; flex-direction:row; gap:8px; font-size:14px; }
+  .sheet { left:auto; width:42%; max-width:560px; max-height:75%; }
+  .toast { left:auto; right:21%; transform:none; bottom:90px; }
+  .toast.show { transform:none; }
 }
 `;
 
@@ -81,27 +164,27 @@ class Twinkly3dCard extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this.info = null;
     this.L = null;
-    this.anim = E.blankAnimation();
-    this.sel = { scene: 0, layer: 0 };
-    this.open = new Set([0]);
-    this.view = { yaw: 0.6, pitch: 0.18, zoom: 1, height: 2.1 };
-    this.tool = "rotate";
-    this.brush = { color: "#ff0000", size: 26, erase: false, front: true };
+    this.tab = "effects";
+    this.quick = E.quickDefaults(E.QUICK[0]);
+    this.anim = E.quickAnimation(this.quick);
+    this.sel = { scene: 0 };
+    this.view = { yaw: 0.6, pitch: 0.16, zoom: 1, height: 2.1 };
+    this.lastTouch = 0;
+    this.brush = { color: PALETTE[0], size: "M", erase: false, front: true };
+    this.history = [];
     this.playing = true;
     this.t0 = performance.now();
     this.tPaused = 0;
     this.live = false;
     this.inflight = 0;
     this.lastLive = 0;
-    this.msg = null;
     this.busy = null;
     this.dirty = false;
-    this.rgb = null;
-    this._raf = null;
+    this._sprites = new Map();
   }
 
   setConfig(config) { this.config = config || {}; }
-  getCardSize() { return 14; }
+  getCardSize() { return 16; }
   static getStubConfig() { return {}; }
 
   set hass(h) {
@@ -110,16 +193,21 @@ class Twinkly3dCard extends HTMLElement {
     if (first) this.load();
   }
 
-  connectedCallback() { this.loop(); }
+  connectedCallback() {
+    this.loop();
+    this._poll = setInterval(() => this.info && !this.busy && this.refresh(true), 30000);
+  }
   disconnectedCallback() {
     cancelAnimationFrame(this._raf);
     this._raf = null;
+    clearInterval(this._poll);
     if (this.live) this.setLive(false);
   }
 
   ws(type, extra = {}) {
     const msg = { type, ...extra };
-    if (this.config?.entry_id && !("entry_id" in extra) && !type.startsWith("twinkly3d/animation") && !type.startsWith("twinkly3d/upload/chunk") && !type.startsWith("twinkly3d/upload/commit")) msg.entry_id = this.config.entry_id;
+    const scoped = ["twinkly3d/info", "twinkly3d/rt/frame", "twinkly3d/rt/stop", "twinkly3d/upload/begin", "twinkly3d/movie/play", "twinkly3d/movies/clear"];
+    if (this.config?.entry_id && scoped.includes(type)) msg.entry_id = this.config.entry_id;
     return this._hass.connection.sendMessagePromise(msg);
   }
 
@@ -128,39 +216,55 @@ class Twinkly3dCard extends HTMLElement {
       this.info = await this.ws("twinkly3d/info");
       this.L = E.prepareLayout(this.info.layout);
       this.rgb = new Float32Array(this.L.n * 3);
-      this.msg = null;
+      this.envelope = this.computeEnvelope();
     } catch (e) {
-      this.msg = { err: `Ne dobim podatkov o napravi: ${e.message || e.code || e}` };
+      this.loadError = e.message || e.code || String(e);
     }
     this.render();
   }
 
-  // ------------------------------------------------------------- state ops
-  get scene() { return this.anim.scenes[this.sel.scene]; }
-  get layer() { return this.scene?.layers[this.sel.layer]; }
-  touch() {
-    this.dirty = true;
-    const b = this.shadowRoot.querySelector(".save");
-    if (b) b.textContent = "Shrani •";
-  }
+  // ---------------------------------------------------------------- state
+  get scene() { return this.anim.scenes[Math.min(this.sel.scene, this.anim.scenes.length - 1)]; }
   now() { return this.playing ? (performance.now() - this.t0) / 1000 : this.tPaused; }
+  restart() { this.t0 = performance.now(); this.tPaused = 0; }
 
-  setAnim(a, keepDirty = false) {
-    this.anim = a;
-    this.sel = { scene: 0, layer: Math.max(0, (a.scenes[0]?.layers.length || 1) - 1) };
-    this.open = new Set([this.sel.layer]);
-    this.dirty = keepDirty;
-    this.t0 = performance.now();
-    this.render();
+  snapshot() {
+    this.history.push(JSON.stringify(this.anim));
+    if (this.history.length > 40) this.history.shift();
+  }
+  undo() {
+    const s = this.history.pop();
+    if (!s) return;
+    this.anim = JSON.parse(s);
+    if (this.anim.quick) this.quick = { ...this.anim.quick };
+    this.sel.scene = Math.min(this.sel.scene, this.anim.scenes.length - 1);
+    this.changed(true);
+  }
+  // Something about the animation changed.  `structural`: re-render the panel.
+  changed(structural = false) {
+    this.dirty = true;
+    if (structural) this.renderContent();
+    this.renderActions();
+  }
+
+  setQuick(q) {
+    this.quick = q;
+    const keep = this.anim.id ? { id: this.anim.id, name: this.anim.name } : null;
+    this.anim = E.quickAnimation(q);
+    if (keep) Object.assign(this.anim, keep);
+    this.sel.scene = 0;
+    this.dirty = true;
+    this.renderActions();
   }
 
   // ------------------------------------------------------------ live mode
   async setLive(on) {
     this.live = on;
+    this.renderStageOverlay();
     if (!on) {
       try { await this.ws("twinkly3d/rt/stop"); } catch (e) { /* the server stops by itself after 2.5 s */ }
+      this.refresh(true);
     }
-    this.renderToolbar();
   }
 
   pushLive() {
@@ -171,78 +275,180 @@ class Twinkly3dCard extends HTMLElement {
     const bytes = E.encodeFrame(this.rgb, this.L.n, { bytesPerLed: this.info.bytes_per_led, gamma: this.anim.gamma || 2.2, white: this.anim.white !== false });
     this.inflight++;
     this.ws("twinkly3d/rt/frame", { data: b64(bytes) })
-      .catch((e) => { this.live = false; this.flash({ err: `V živo ne gre: ${e.message || e.code}` }); this.renderToolbar(); })
+      .catch((e) => { this.live = false; this.toast(`Predogled na smreki ne gre: ${e.message || e.code}`, true); this.renderStageOverlay(); })
       .finally(() => { this.inflight--; });
   }
 
-  // ------------------------------------------------------------ 3D canvas
+  // --------------------------------------------------------- 3D drawing
+  // The outline of the tree: per height band, the 85th percentile radius.
+  computeEnvelope() {
+    const L = this.L, bins = 10, rs = Array.from({ length: bins }, () => []);
+    for (let i = 0; i < L.n; i++) rs[Math.min(bins - 1, Math.floor(L.h[i] * bins))].push(L.r[i]);
+    const env = rs.map((a) => { if (!a.length) return null; a.sort((x, y) => x - y); return a[Math.floor(a.length * 0.85)]; });
+    for (let i = 0; i < bins; i++) if (env[i] == null) env[i] = i ? env[i - 1] : 0.5;
+    // A tree narrows upwards: a band is never wider than the widest below it.
+    for (let i = 1; i < bins; i++) env[i] = Math.min(env[i], Math.max(...env.slice(0, i)));
+    return env.map((r, i) => ({ h: (i + 0.5) / bins, r: r * 1.08 }));
+  }
+
   loop() {
     if (this._raf) return;
-    const step = () => {
+    let last = performance.now();
+    const step = (t) => {
       this._raf = requestAnimationFrame(step);
+      const dt = Math.min(0.1, (t - last) / 1000);
+      last = t;
+      if (this.tab !== "paint" && performance.now() - this.lastTouch > 4000) this.view.yaw += dt * 0.25;
       this.draw();
+      this.drawThumbs(t);
     };
     this._raf = requestAnimationFrame(step);
   }
 
-  project() {
-    const L = this.L, c = this.canvas;
-    const W = c.width, H = c.height;
+  proj(W, H) {
     const cy = Math.cos(this.view.yaw), sy = Math.sin(this.view.yaw);
     const cp = Math.cos(this.view.pitch), sp = Math.sin(this.view.pitch);
     const camD = 4.2;
-    // Tree width (2 units) fills ~80% of the width, its height ~85% of the height.
-    const f = Math.min(0.4 * W, (0.85 * H) / this.view.height) * camD * this.view.zoom;
-    const pts = this._pts || (this._pts = new Array(L.n));
-    for (let i = 0; i < L.n; i++) {
-      const x = L.x[i], y = (L.h[i] - 0.5) * this.view.height, z = L.z[i];
+    const k0 = Math.min(0.36 * W, (0.8 * H) / this.view.height) * this.view.zoom;
+    const f = k0 * camD;
+    return (x, h, z) => {
+      const y = (h - 0.5) * this.view.height;
       const x1 = x * cy - z * sy, z1 = x * sy + z * cy;
       const y2 = y * cp - z1 * sp, z2 = y * sp + z1 * cp;
       const k = f / (camD + z2);
-      pts[i] = { i, sx: W / 2 + x1 * k, sy: H * 0.52 - y2 * k, z: z2, k, front: z1 < 0.05 };
-    }
-    return pts;
+      return { sx: W / 2 + x1 * k, sy: H * 0.52 - y2 * k, z: z2, k, front: z1 < 0.05 };
+    };
+  }
+
+  // A soft glow per colour, drawn once and reused: 700 radial gradients a
+  // frame are too slow on a phone, 700 drawImage calls are not.
+  sprite(R, G, B) {
+    const key = ((R >> 3) << 10) | ((G >> 3) << 5) | (B >> 3);
+    let s = this._sprites.get(key);
+    if (s) return s;
+    s = document.createElement("canvas");
+    s.width = s.height = 64;
+    const g = s.getContext("2d");
+    const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grd.addColorStop(0, "rgba(255,255,255,1)");
+    grd.addColorStop(0.12, `rgba(${R},${G},${B},1)`);
+    grd.addColorStop(0.35, `rgba(${R},${G},${B},.35)`);
+    grd.addColorStop(1, `rgba(${R},${G},${B},0)`);
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 64, 64);
+    if (this._sprites.size > 3000) this._sprites.clear();
+    this._sprites.set(key, s);
+    return s;
   }
 
   draw() {
-    if (!this.L || !this.canvas) return;
     const c = this.canvas;
+    if (!this.L || !c) return;
     const dpr = window.devicePixelRatio || 1;
-    const w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
-    if (!w || !h) return;
-    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-    const t = this.now();
-    E.renderFrame(this.anim, this.L, t, this.rgb);
+    const W = Math.round(c.clientWidth * dpr), H = Math.round(c.clientHeight * dpr);
+    if (!W || !H) return;
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    E.renderFrame(this.anim, this.L, this.now(), this.rgb);
     this.pushLive();
     const ctx = c.getContext("2d");
-    ctx.clearRect(0, 0, w, h);
-    const pts = this.project().slice().sort((a, b) => b.z - a.z);
-    ctx.globalCompositeOperation = "lighter";
-    for (const p of pts) {
+    ctx.clearRect(0, 0, W, H);
+    const P = this.proj(W, H);
+
+    // ground shadow and trunk
+    const base = P(0, 0, 0);
+    ctx.fillStyle = "rgba(0,0,0,.45)";
+    ctx.beginPath(); ctx.ellipse(base.sx, base.sy + base.k * 0.1, base.k * 0.95, base.k * 0.16, 0, 0, 6.283); ctx.fill();
+    const trunkBot = P(0, -0.09, 0);
+    ctx.fillStyle = "#3a2716";
+    ctx.fillRect(base.sx - base.k * 0.06, base.sy - base.k * 0.02, base.k * 0.12, trunkBot.sy - base.sy + base.k * 0.02);
+
+    // silhouette: per band, the projected extremes of a ring at that radius
+    const left = [], right = [];
+    for (const b of this.envelope) {
+      let lo = null, hi = null;
+      for (let a = 0; a < 24; a++) {
+        const ang = (a / 24) * 6.283;
+        const p = P(Math.cos(ang) * b.r, b.h, Math.sin(ang) * b.r);
+        if (!lo || p.sx < lo.sx) lo = p;
+        if (!hi || p.sx > hi.sx) hi = p;
+      }
+      left.push(lo); right.push(hi);
+    }
+    const top = P(0, 1.05, 0);
+    const grd = ctx.createLinearGradient(0, top.sy, 0, base.sy);
+    grd.addColorStop(0, "rgba(46,100,66,.28)");
+    grd.addColorStop(1, "rgba(22,60,40,.45)");
+    ctx.fillStyle = grd;
+    // A smooth outline: curve through the midpoints of the band extremes.
+    const ring = [{ sx: base.sx, sy: base.sy }, ...left, top, ...right.slice().reverse(), { sx: base.sx, sy: base.sy }];
+    ctx.beginPath();
+    ctx.moveTo(ring[0].sx, ring[0].sy);
+    for (let j = 1; j < ring.length - 1; j++) {
+      const mx = (ring[j].sx + ring[j + 1].sx) / 2, my = (ring[j].sy + ring[j + 1].sy) / 2;
+      ctx.quadraticCurveTo(ring[j].sx, ring[j].sy, mx, my);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // LEDs, back to front
+    const L = this.L;
+    const pts = new Array(L.n);
+    for (let i = 0; i < L.n; i++) { const p = P(L.x[i], L.h[i], L.z[i]); p.i = i; pts[i] = p; }
+    this._pts = pts;
+    const order = pts.slice().sort((a, b) => b.z - a.z);
+    for (const p of order) {
       const r = this.rgb[p.i * 3], g = this.rgb[p.i * 3 + 1], b = this.rgb[p.i * 3 + 2];
       const lum = Math.max(r, g, b);
-      const depth = 0.55 + 0.45 * (1 - (p.z + 1.2) / 2.4);
-      const rad = Math.max(1.2, 0.016 * p.k);   // p.k: pixels per tree unit at this depth
-      if (lum < 0.03) {
-        ctx.fillStyle = `rgba(120,130,150,${0.18 * depth})`;
-        ctx.beginPath(); ctx.arc(p.sx, p.sy, rad * 0.45, 0, 6.283); ctx.fill();
+      // The far side shows through, but dimmer, or a spiral reads as noise.
+      const depth = 0.22 + 0.78 * Math.min(1, Math.max(0, (1.3 - p.z) / 2.6)) ** 1.5;
+      if (lum < 0.04) {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = `rgba(150,160,175,${0.22 * depth})`;
+        ctx.fillRect(p.sx - 1, p.sy - 1, 2, 2);
         continue;
       }
-      const R = Math.round(r * 255), G = Math.round(g * 255), B = Math.round(b * 255);
-      ctx.fillStyle = `rgba(${R},${G},${B},${0.12 * depth * lum})`;
-      ctx.beginPath(); ctx.arc(p.sx, p.sy, rad * 2.4, 0, 6.283); ctx.fill();
-      ctx.fillStyle = `rgba(${R},${G},${B},${depth})`;
-      ctx.beginPath(); ctx.arc(p.sx, p.sy, rad, 0, 6.283); ctx.fill();
+      const size = Math.max(2.5, p.k * 0.075);
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = depth * Math.min(1, 0.35 + lum);
+      ctx.drawImage(this.sprite(Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)), p.sx - size, p.sy - size, size * 2, size * 2);
     }
+    ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";
-    if (this.tool === "paint" && this._hover) {
-      ctx.strokeStyle = this.brush.erase ? "#fff8" : this.brush.color;
+
+    if (this.tab === "paint" && this._hover) {
+      ctx.strokeStyle = this.brush.erase ? "rgba(255,255,255,.7)" : this.brush.color;
       ctx.lineWidth = 2 * dpr;
-      ctx.beginPath(); ctx.arc(this._hover.x, this._hover.y, this.brush.size * dpr, 0, 6.283); ctx.stroke();
+      ctx.beginPath(); ctx.arc(this._hover.x, this._hover.y, BRUSH[this.brush.size] * dpr, 0, 6.283); ctx.stroke();
     }
-    const total = E.totalDuration(this.anim);
-    if (this.hudTime) this.hudTime.textContent = `${(((t % total) + total) % total).toFixed(1)} / ${total.toFixed(1)} s`;
-    if (this.scrub && this.playing && document.activeElement !== this.scrub) this.scrub.value = String((((t % total) + total) % total) / total);
+  }
+
+  // Gallery tiles: a cheap 2D front view, one tile refreshed per call.
+  drawThumbs(t) {
+    if (this.tab !== "effects" || !this.thumbs?.length || !this.L) return;
+    if (t - (this._thumbT || 0) < 60) return;
+    this._thumbT = t;
+    this._thumbI = ((this._thumbI || 0) + 1) % this.thumbs.length;
+    const { canvas, def } = this.thumbs[this._thumbI];
+    if (!canvas.isConnected) return;
+    const q = this.quick.id === def.id && this.anim.quick ? this.quick : E.quickDefaults(def);
+    const cache = (this._thumbAnims ||= new Map());
+    const key = JSON.stringify(q);
+    let a = cache.get(def.id);
+    if (!a || a.key !== key) { a = { key, anim: E.quickAnimation(q) }; cache.set(def.id, a); }
+    const rgb = E.renderFrame(a.anim, this.L, t / 1000);
+    const g = canvas.getContext("2d");
+    const W = canvas.width, H = canvas.height;
+    g.fillStyle = "#07090d"; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = "lighter";
+    for (let i = 0; i < this.L.n; i++) {
+      const r = rgb[i * 3], gg = rgb[i * 3 + 1], b = rgb[i * 3 + 2];
+      if (Math.max(r, gg, b) < 0.04) continue;
+      g.fillStyle = `rgb(${(r * 255) | 0},${(gg * 255) | 0},${(b * 255) | 0})`;
+      const sx = W / 2 + this.L.x[i] * W * 0.42, sy = H * 0.94 - this.L.h[i] * H * 0.86;
+      g.fillRect(sx - 1.5, sy - 1.5, 3, 3);
+    }
+    g.globalCompositeOperation = "source-over";
   }
 
   canvasPoint(ev) {
@@ -251,492 +457,572 @@ class Twinkly3dCard extends HTMLElement {
     return { x: (ev.clientX - r.left) * dpr, y: (ev.clientY - r.top) * dpr };
   }
 
+  paintLayer() {
+    let i = this.scene.layers.findIndex((l) => l.type === "paint");
+    if (i < 0) { this.scene.layers.push(E.newLayer("paint")); i = this.scene.layers.length - 1; }
+    // Painting turns a quick effect into an animation of its own.
+    delete this.anim.quick;
+    return this.scene.layers[i];
+  }
+
   paintAt(ev) {
-    let layer = this.layer;
-    if (!layer || layer.type !== "paint") {
-      // Painting always goes into a paint layer, on top of the scene.
-      const existing = this.scene.layers.findIndex((l) => l.type === "paint");
-      if (existing >= 0) this.sel.layer = existing;
-      else { this.scene.layers.push(E.newLayer("paint")); this.sel.layer = this.scene.layers.length - 1; }
-      layer = this.layer;
-      this.renderLayers();
-    }
+    const layer = this.paintLayer();
     const px = (layer.params.pixels = layer.params.pixels || {});
     const pt = this.canvasPoint(ev);
     const dpr = window.devicePixelRatio || 1;
-    const rr = (this.brush.size * dpr) ** 2;
-    for (const p of this.project()) {
+    const rr = (BRUSH[this.brush.size] * dpr) ** 2;
+    for (const p of this._pts || []) {
       if (this.brush.front && !p.front) continue;
       if ((p.sx - pt.x) ** 2 + (p.sy - pt.y) ** 2 > rr) continue;
       if (this.brush.erase) delete px[p.i]; else px[p.i] = this.brush.color;
     }
-    this.touch();
   }
 
   bindStage() {
     const c = this.canvas;
     const ptrs = new Map();
-    let last = null, pinch = null;
+    let last = null, pinch = null, lastTap = 0;
     c.addEventListener("pointerdown", (ev) => {
       c.setPointerCapture(ev.pointerId);
       ptrs.set(ev.pointerId, ev);
       last = ev;
+      this.lastTouch = performance.now();
       if (ptrs.size === 2) {
         const [a, b] = [...ptrs.values()];
         pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), zoom: this.view.zoom };
-      } else if (this.tool === "paint") this.paintAt(ev);
+      } else if (this.tab === "paint") {
+        this.snapshot();
+        this.paintAt(ev);
+      } else if (performance.now() - lastTap < 300) {
+        this.view.zoom = 1; this.view.pitch = 0.16;   // double tap: reset the view
+      }
+      lastTap = performance.now();
     });
     c.addEventListener("pointermove", (ev) => {
       this._hover = this.canvasPoint(ev);
       if (!ptrs.has(ev.pointerId)) return;
       ptrs.set(ev.pointerId, ev);
+      this.lastTouch = performance.now();
       if (ptrs.size === 2 && pinch) {
         const [a, b] = [...ptrs.values()];
-        const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-        this.view.zoom = Math.min(3, Math.max(0.5, pinch.zoom * (d / pinch.d)));
+        this.view.zoom = Math.min(2.5, Math.max(0.6, pinch.zoom * (Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch.d)));
         return;
       }
-      if (this.tool === "paint") { this.paintAt(ev); return; }
+      if (this.tab === "paint") { this.paintAt(ev); return; }
       if (last) {
         this.view.yaw += (ev.clientX - last.clientX) * 0.01;
-        this.view.pitch = Math.max(-1.2, Math.min(1.2, this.view.pitch + (ev.clientY - last.clientY) * 0.006));
+        this.view.pitch = Math.max(-0.5, Math.min(0.9, this.view.pitch + (ev.clientY - last.clientY) * 0.004));
       }
       last = ev;
     });
     const up = (ev) => {
-      const wasPainting = this.tool === "paint" && ptrs.has(ev.pointerId);
+      const painted = this.tab === "paint" && ptrs.has(ev.pointerId) && ptrs.size === 1;
       ptrs.delete(ev.pointerId);
       if (ptrs.size < 2) pinch = null;
       last = null;
-      if (wasPainting) this.renderLayers();   // the LED count on the paint layer
+      if (painted) this.changed(true);
     };
     c.addEventListener("pointerup", up);
     c.addEventListener("pointercancel", up);
     c.addEventListener("pointerleave", () => { this._hover = null; });
     c.addEventListener("wheel", (ev) => {
       ev.preventDefault();
-      this.view.zoom = Math.min(3, Math.max(0.5, this.view.zoom * (ev.deltaY < 0 ? 1.1 : 0.9)));
+      this.lastTouch = performance.now();
+      this.view.zoom = Math.min(2.5, Math.max(0.6, this.view.zoom * (ev.deltaY < 0 ? 1.1 : 0.9)));
     }, { passive: false });
   }
 
-  // ------------------------------------------------------------ rendering
-  flash(m) { this.msg = m; this.renderStatus(); }
+  // ----------------------------------------------------------- rendering
+  toast(text, err = false) {
+    const t = this.shadowRoot.querySelector(".toast");
+    if (!t) return;
+    t.textContent = text;
+    t.className = `toast show ${err ? "err" : ""}`;
+    clearTimeout(this._toastT);
+    this._toastT = setTimeout(() => { t.className = "toast"; }, err ? 5000 : 2800);
+  }
 
   render() {
     const root = this.shadowRoot;
     if (!this.info) {
-      root.innerHTML = `<style>${STYLE}</style><ha-card><div class="wrap"><div>${this.msg ? `<div class="err">${esc(this.msg.err)}</div>` : "Nalagam smrekco…"}</div></div></ha-card>`;
+      root.innerHTML = `<style>${STYLE}</style><ha-card><div style="padding:24px">${this.loadError ? `Ne dobim podatkov o smreki: ${esc(this.loadError)}` : "Nalagam smrekco…"}</div></ha-card>`;
       return;
     }
+    const tabs = (cls) => `<nav class="tabs ${cls}">
+      <button data-tab="effects">${icon("mdi:auto-fix")}<span>Efekti</span></button>
+      <button data-tab="paint">${icon("mdi:brush")}<span>Barvaj</span></button>
+      <button data-tab="advanced">${icon("mdi:tune-variant")}<span>Napredno</span></button>
+    </nav>`;
     root.innerHTML = `<style>${STYLE}</style>
 <ha-card>
-  <div class="wrap">
-    <div class="left">
-      <div class="stage">
-        <canvas></canvas>
-        <div class="hud"><span><b>${esc(this.info.name)}</b> · ${this.info.leds} LED</span><span class="t"></span></div>
-        <div class="tools">
-          <button class="sm" data-tool="rotate" title="Vrti">⟲</button>
-          <button class="sm" data-tool="paint" title="Barvaj">🖌</button>
-          <button class="sm" data-act="resetview" title="Pogled">⌂</button>
-        </div>
-      </div>
-      <div class="toolbar"></div>
-      <div class="painter"></div>
-    </div>
-    <div class="right">
-      <div class="animhead"></div>
-      <div class="scenes"></div>
-      <div class="layers"></div>
-      <div class="status"></div>
-      <div class="device"></div>
-    </div>
+  <div class="layout">
+    <section class="stage">
+      <canvas class="tree"></canvas>
+      <div class="ov tl"></div>
+      <div class="ov bl"></div>
+      <div class="ov br"></div>
+    </section>
+    <section class="panel">
+      ${tabs("top")}
+      <div class="content"></div>
+      <div class="actionbar"></div>
+      ${tabs("bottom")}
+    </section>
   </div>
+  <div class="sheet-bg"></div>
+  <div class="sheet"><div class="grab"></div><div class="sh"></div><div class="sb"></div></div>
+  <div class="toast"></div>
 </ha-card>`;
-    this.canvas = root.querySelector("canvas");
-    this.hudTime = root.querySelector(".hud .t");
+    this.canvas = root.querySelector("canvas.tree");
     this.bindStage();
-    root.querySelectorAll("[data-tool]").forEach((b) => b.addEventListener("click", () => { this.tool = b.dataset.tool; this.renderTools(); this.renderPainter(); }));
-    root.querySelector('[data-act="resetview"]').addEventListener("click", () => { this.view = { yaw: 0.6, pitch: 0.18, zoom: 1, height: this.view.height }; });
-    this.renderTools();
-    this.renderToolbar();
-    this.renderPainter();
-    this.renderHead();
-    this.renderScenes();
-    this.renderLayers();
-    this.renderStatus();
-    this.renderDevice();
+    root.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => this.setTab(b.dataset.tab)));
+    root.querySelector(".sheet-bg").addEventListener("click", () => this.closeSheet());
+    this.setTab(this.tab);
   }
 
-  renderTools() {
-    this.shadowRoot.querySelectorAll("[data-tool]").forEach((b) => b.classList.toggle("sel", b.dataset.tool === this.tool));
+  setTab(tab) {
+    this.tab = tab;
+    this.closeSheet();
+    const root = this.shadowRoot;
+    root.querySelector(".layout")?.classList.toggle("paint", tab === "paint");
+    root.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("sel", b.dataset.tab === tab));
+    this.renderStageOverlay();
+    this.renderContent();
+    this.renderActions();
   }
 
-  renderToolbar() {
-    const el = this.shadowRoot.querySelector(".toolbar");
-    if (!el) return;
-    el.innerHTML = `
-<div class="row" style="margin-top:8px">
-  <button class="sm play">${this.playing ? "⏸" : "▶"}</button>
-  <input class="scrub grow" type="range" min="0" max="1" step="0.001" value="0" aria-label="Čas">
-  <button class="live ${this.live ? "on" : ""}">${this.live ? "● V živo" : "Na smreko v živo"}</button>
-</div>`;
-    this.scrub = el.querySelector(".scrub");
-    el.querySelector(".play").addEventListener("click", () => {
+  currentOnTree() {
+    const cur = this.info.current || {};
+    if (cur.mode === "movie") return this.info.movies.find((m) => m.id === cur.id)?.name || "animacija";
+    return { off: "ugasnjena", color: "ena barva", effect: "vgrajeni efekt", rt: "predogled", demo: "demo", playlist: "playlist" }[cur.mode] || cur.mode || "?";
+  }
+
+  renderStageOverlay() {
+    const r = this.shadowRoot;
+    const tl = r.querySelector(".ov.tl"), bl = r.querySelector(".ov.bl"), br = r.querySelector(".ov.br");
+    if (!tl) return;
+    tl.innerHTML = `
+      <span class="chip">${icon("mdi:pine-tree")} ${this.live ? "Smreka kaže to, kar vidiš" : `Na smreki: ${esc(this.currentOnTree())}`}</span>
+      <button class="pill ${this.live ? "on" : ""}" title="Kar vidiš tu, takoj tudi na smreki">${this.live ? `<span class="dot"></span> V živo` : `${icon("mdi:broadcast")} Na smreki v živo`}</button>`;
+    tl.querySelector(".pill").addEventListener("click", () => this.setLive(!this.live));
+    bl.innerHTML = `<button class="round play" title="${this.playing ? "Ustavi" : "Predvajaj"}">${icon(this.playing ? "mdi:pause" : "mdi:play")}</button>`;
+    bl.querySelector(".play").addEventListener("click", () => {
       if (this.playing) { this.tPaused = this.now(); this.playing = false; }
       else { this.t0 = performance.now() - this.tPaused * 1000; this.playing = true; }
-      this.renderToolbar();
+      this.renderStageOverlay();
     });
-    this.scrub.addEventListener("input", () => {
-      this.tPaused = Number(this.scrub.value) * E.totalDuration(this.anim);
-      this.t0 = performance.now() - this.tPaused * 1000;
-    });
-    el.querySelector(".live").addEventListener("click", () => this.setLive(!this.live));
+    br.innerHTML = this.tab === "paint"
+      ? `<button class="round" data-rot="-1" title="Obrni levo">${icon("mdi:rotate-left")}</button><button class="round" data-rot="1" title="Obrni desno">${icon("mdi:rotate-right")}</button>`
+      : "";
+    br.querySelectorAll("[data-rot]").forEach((b) => b.addEventListener("click", () => { this.view.yaw += (Number(b.dataset.rot) * Math.PI) / 4; }));
   }
 
-  renderPainter() {
-    const el = this.shadowRoot.querySelector(".painter");
+  renderContent() {
+    const el = this.shadowRoot.querySelector(".content");
     if (!el) return;
-    if (this.tool !== "paint") { el.innerHTML = ""; return; }
-    const b = this.brush;
+    this.thumbs = [];
+    if (this.tab === "effects") this.renderEffects(el);
+    else if (this.tab === "paint") this.renderPaint(el);
+    else this.renderAdvanced(el);
+  }
+
+  onTree(a) {
+    return a?.movie_uid ? this.info.movies.find((m) => m.unique_id === a.movie_uid) : null;
+  }
+
+  // ------------------------------------------------------------ Efekti
+  renderEffects(el) {
+    const mine = this.info.animations || [];
+    const isQuick = !!this.anim.quick;
+    const def = E.QUICK.find((d) => d.id === this.quick.id);
     el.innerHTML = `
-<div class="row" style="margin-top:8px">
-  <input type="color" class="bc" value="${b.color}" aria-label="Barva čopiča">
-  <div class="field grow"><label>Velikost čopiča</label><div class="ctl"><input type="range" class="bs" min="6" max="80" value="${b.size}"></div></div>
+${mine.length ? `<div class="sec"><h3>Moje animacije</h3><div class="mine">${mine.map((a) => `<button data-mine="${esc(a.id)}" class="${a.id === this.anim.id ? "sel" : ""}">${this.onTree(a) ? icon("mdi:pine-tree") : ""}${esc(a.name)}</button>`).join("")}</div></div>` : ""}
+<div class="sec"><h3>Efekti<span class="sub">tapni in že teče</span></h3>
+  <div class="grid">${E.QUICK.map((d) => `<div class="tile ${isQuick && d.id === this.quick.id ? "sel" : ""}" data-q="${d.id}"><canvas width="96" height="120"></canvas><span>${esc(d.name)}</span></div>`).join("")}</div>
 </div>
-<div class="row">
-  <button class="er ${b.erase ? "on" : ""}">${b.erase ? "Radirka ✓" : "Radirka"}</button>
-  <button class="fr ${b.front ? "primary" : ""}">${b.front ? "Samo sprednja stran" : "Skozi celo smreko"}</button>
-  <button class="fill">Pobarvaj vse</button>
-  <button class="clr">Počisti barvanje</button>
+${isQuick && def ? this.quickControls(def) : `<div class="sec muted">To je tvoja animacija. Urejaš jo v zavihku Napredno ali Barvaj. Za nov začetek izberi efekt zgoraj.</div>`}`;
+    el.querySelectorAll(".tile").forEach((t) => {
+      const d = E.QUICK.find((x) => x.id === t.dataset.q);
+      this.thumbs.push({ canvas: t.querySelector("canvas"), def: d });
+      t.addEventListener("click", () => {
+        this.snapshot();
+        const q = this.quick.id === d.id && this.anim.quick ? this.quick : E.quickDefaults(d);
+        delete this.anim.id;
+        this.setQuick(q);
+        this.restart();
+        this.renderContent();
+      });
+    });
+    el.querySelectorAll("[data-mine]").forEach((b) => b.addEventListener("click", () => this.openSaved(b.dataset.mine)));
+    if (isQuick && def) this.bindQuickControls(el, def);
+  }
+
+  quickControls(def) {
+    const q = this.quick;
+    const colors = def.maxColors ? `
+<div class="sec"><h3>Barve</h3><div class="swatches">
+  ${q.colors.map((c, i) => `<div class="swwrap"><label class="sw" style="background:${esc(c)}"><input type="color" data-qc="${i}" value="${esc(c)}"></label>${def.colorLabels?.[i] ? `<div class="swl">${esc(def.colorLabels[i])}</div>` : ""}</div>`).join("")}
+  ${q.colors.length < def.maxColors ? `<button class="sw add" data-qadd title="Dodaj barvo">${icon("mdi:plus")}</button>` : ""}
+  ${q.colors.length > 1 && !def.colorLabels ? `<button class="sw rem" data-qrem title="Odstrani barvo">${icon("mdi:minus")}</button>` : ""}
+</div></div>` : "";
+    const speed = def.speed != null ? `
+<div class="ctlrow"><label>Hitrost</label><input type="range" data-qs min="0" max="1" step="0.01" value="${q.speed}"><span class="val"></span></div>
+<div class="ends"><span>počasi</span><span>hitro</span></div>` : "";
+    const amount = def.amount ? `
+<div class="ctlrow"><label>${esc(def.amount.label)}</label><input type="range" data-qa min="${def.amount.min}" max="${def.amount.max}" step="${def.amount.step}" value="${q.amount}"><span class="val" data-qav>${fmt(q.amount, def.amount.step)}</span></div>` : "";
+    return colors + (speed || amount ? `<div class="sec">${speed}${amount}</div>` : "") +
+      `<div class="sec"><button class="btn" data-goadv>${icon("mdi:tune-variant")} Uredi naprej</button></div>`;
+  }
+
+  bindQuickControls(el, def) {
+    const q = this.quick;
+    const apply = () => this.setQuick({ ...q, colors: [...q.colors] });
+    el.querySelectorAll("[data-qc]").forEach((inp) => {
+      inp.addEventListener("input", () => { q.colors[+inp.dataset.qc] = inp.value; inp.parentElement.style.background = inp.value; apply(); });
+    });
+    el.querySelector("[data-qadd]")?.addEventListener("click", () => { q.colors.push(PALETTE[(q.colors.length * 3) % PALETTE.length]); apply(); this.renderContent(); });
+    el.querySelector("[data-qrem]")?.addEventListener("click", () => { q.colors.pop(); apply(); this.renderContent(); });
+    el.querySelector("[data-qs]")?.addEventListener("input", (e) => { q.speed = Number(e.target.value); apply(); });
+    el.querySelector("[data-qa]")?.addEventListener("input", (e) => { q.amount = Number(e.target.value); el.querySelector("[data-qav]").textContent = fmt(e.target.value, def.amount.step); apply(); });
+    el.querySelector("[data-goadv]")?.addEventListener("click", () => this.setTab("advanced"));
+  }
+
+  openSaved(id) {
+    const a = (this.info.animations || []).find((x) => x.id === id);
+    if (!a) return;
+    this.snapshot();
+    this.anim = clone(a);
+    if (a.quick) this.quick = { ...a.quick };
+    this.sel.scene = 0;
+    this.dirty = false;
+    this.restart();
+    this.renderContent();
+    this.renderActions();
+  }
+
+  // ------------------------------------------------------------ Barvaj
+  renderPaint(el) {
+    const b = this.brush;
+    const custom = !PALETTE.includes(b.color);
+    const paint = this.scene.layers.find((l) => l.type === "paint");
+    const count = paint ? Object.keys(paint.params.pixels || {}).length : 0;
+    el.innerHTML = `
+<div class="sec"><h3>Barva</h3><div class="swatches">
+  ${PALETTE.map((c) => `<button class="sw ${!b.erase && b.color === c ? "sel" : ""}" style="background:${c}" data-pc="${c}" title="${c}"></button>`).join("")}
+  <label class="sw ${!b.erase && custom ? "sel" : ""}" style="background:${custom ? esc(b.color) : "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)"}" title="Druga barva"><input type="color" data-pcustom value="${esc(b.color)}"></label>
+</div></div>
+<div class="sec wrap">
+  <div class="seg">
+    <button data-mode="brush" class="${!b.erase ? "sel" : ""}">${icon("mdi:brush")} Čopič</button>
+    <button data-mode="erase" class="${b.erase ? "sel" : ""}">${icon("mdi:eraser")} Radirka</button>
+  </div>
+  <div class="seg">${Object.keys(BRUSH).map((k) => `<button data-size="${k}" class="${b.size === k ? "sel" : ""}">${k}</button>`).join("")}</div>
+</div>
+<div class="sec">
+  <label class="switch"><input type="checkbox" data-front ${b.front ? "checked" : ""}> Barvaj samo sprednjo stran</label>
+  <div class="muted">Z enim prstom barvaš. Smreko obračaš z gumboma desno spodaj. Pobarvanih LED: ${count} od ${this.L.n}.</div>
+</div>
+<div class="sec wrap">
+  <button class="btn" data-undo ${this.history.length ? "" : "disabled"}>${icon("mdi:undo")} Razveljavi</button>
+  <button class="btn" data-fill>${icon("mdi:format-color-fill")} Pobarvaj vse</button>
+  <button class="btn danger" data-clear ${count ? "" : "disabled"}>${icon("mdi:delete-outline")} Počisti</button>
 </div>`;
-    el.querySelector(".bc").addEventListener("input", (e) => { b.color = e.target.value; b.erase = false; this.renderPainter(); });
-    el.querySelector(".bs").addEventListener("input", (e) => { b.size = Number(e.target.value); });
-    el.querySelector(".er").addEventListener("click", () => { b.erase = !b.erase; this.renderPainter(); });
-    el.querySelector(".fr").addEventListener("click", () => { b.front = !b.front; this.renderPainter(); });
-    const paintLayer = () => {
-      let i = this.scene.layers.findIndex((l) => l.type === "paint");
-      if (i < 0) { this.scene.layers.push(E.newLayer("paint")); i = this.scene.layers.length - 1; }
-      this.sel.layer = i;
-      return this.scene.layers[i];
-    };
-    el.querySelector(".fill").addEventListener("click", () => {
-      const l = paintLayer();
+    el.querySelectorAll("[data-pc]").forEach((x) => x.addEventListener("click", () => { b.color = x.dataset.pc; b.erase = false; this.renderContent(); }));
+    el.querySelector("[data-pcustom]").addEventListener("input", (e) => { b.color = e.target.value; b.erase = false; });
+    el.querySelector("[data-pcustom]").addEventListener("change", () => this.renderContent());
+    el.querySelectorAll("[data-mode]").forEach((x) => x.addEventListener("click", () => { b.erase = x.dataset.mode === "erase"; this.renderContent(); }));
+    el.querySelectorAll("[data-size]").forEach((x) => x.addEventListener("click", () => { b.size = x.dataset.size; this.renderContent(); }));
+    el.querySelector("[data-front]").addEventListener("change", (e) => { b.front = e.target.checked; });
+    el.querySelector("[data-undo]").addEventListener("click", () => this.undo());
+    el.querySelector("[data-fill]").addEventListener("click", () => {
+      this.snapshot();
+      const l = this.paintLayer();
       l.params.pixels = {};
       for (let i = 0; i < this.L.n; i++) l.params.pixels[i] = b.color;
-      this.touch(); this.renderLayers();
+      this.changed(true);
     });
-    el.querySelector(".clr").addEventListener("click", () => { const l = paintLayer(); l.params.pixels = {}; this.touch(); this.renderLayers(); });
+    el.querySelector("[data-clear]").addEventListener("click", () => {
+      this.snapshot();
+      this.paintLayer().params.pixels = {};
+      this.changed(true);
+    });
   }
 
-  renderHead() {
-    const el = this.shadowRoot.querySelector(".animhead");
-    const anims = this.info.animations || [];
-    const a = this.anim;
-    const frames = E.frameCount(a);
+  // ---------------------------------------------------------- Napredno
+  renderAdvanced(el) {
+    const a = this.anim, s = this.scene;
+    const total = E.totalDuration(a);
     el.innerHTML = `
-<div class="row">
-  <select class="pick grow" aria-label="Animacija">
-    <option value="">— ${a.id ? "shranjene animacije" : "nova (ni shranjena)"} —</option>
-    ${anims.map((x) => `<option value="${esc(x.id)}" ${x.id === a.id ? "selected" : ""}>${esc(x.name)}${x.movie_uid ? " ✓" : ""}</option>`).join("")}
-    <optgroup label="Predloge">${Object.keys(E.PRESETS).map((k) => `<option value="preset:${esc(k)}">${esc(k)}</option>`).join("")}</optgroup>
-  </select>
-  <button class="new">Nova</button>
-</div>
-<div class="row">
-  <input type="text" class="name grow" value="${esc(a.name)}" maxlength="32" aria-label="Ime">
-  <button class="save primary">${this.dirty ? "Shrani •" : "Shrani"}</button>
-</div>
-<details>
-  <summary>Nastavitve animacije</summary>
-  <div class="lbody">
-    ${this.numField("fps", "Sličic na sekundo", a.fps || 20, 5, 25, 1)}
-    ${this.numField("gamma", "Gama (2,2 = kot na zaslonu)", a.gamma || 2.2, 1, 3, 0.1)}
-    <label class="row"><input type="checkbox" class="white" ${a.white !== false ? "checked" : ""}> Bela LED za mešane barve</label>
-    <label class="row"><input type="checkbox" class="seam" ${a.seamless !== false ? "checked" : ""}> Brezšivna zanka (hitrosti se zaokrožijo)</label>
-    <div class="muted">${frames} sličic · ${E.totalDuration(a).toFixed(1)} s · prosto na smreki ${Math.max(0, (this.info.available_frames || 0) - 3)}</div>
-    ${this.numField("vheight", "Višina v predogledu", this.view.height, 1, 3.5, 0.1)}
+<div class="sec"><input type="text" data-name value="${esc(a.name)}" maxlength="32" placeholder="Ime animacije" aria-label="Ime animacije"></div>
+<div class="sec"><h3>Prizori<span class="sub">${a.scenes.length} · skupaj ${total.toFixed(1)} s</span></h3>
+  <div class="scenes">${a.scenes.map((x, i) => `<button data-scene="${i}" class="${i === this.sel.scene ? "sel" : ""}">${esc(x.name || `Prizor ${i + 1}`)}</button>`).join("")}
+    <button data-addscene title="Nov prizor">${icon("mdi:plus")}</button></div>
+  <div class="wrap" style="margin-top:10px">
+    <span class="muted" style="flex:0 0 64px">Trajanje</span><span class="stepper"><button data-dur="-0.5">−</button><span>${(+s.duration).toFixed(1)} s</span><button data-dur="0.5">+</button></span>
   </div>
-</details>`;
-    el.querySelector(".pick").addEventListener("change", (e) => {
-      const v = e.target.value;
-      if (!v) return;
-      if (this.dirty && !confirm("Neshranjene spremembe se izgubijo. Nadaljujem?")) { e.target.value = a.id || ""; return; }
-      if (v.startsWith("preset:")) { const p = E.PRESETS[v.slice(7)](); this.setAnim({ ...E.blankAnimation(), ...p }, true); }
-      else this.setAnim(clone(anims.find((x) => x.id === v)));
-      this.renderAll();
-    });
-    el.querySelector(".new").addEventListener("click", () => {
-      if (this.dirty && !confirm("Neshranjene spremembe se izgubijo. Nadaljujem?")) return;
-      this.setAnim(E.blankAnimation(), true); this.renderAll();
-    });
-    el.querySelector(".name").addEventListener("input", (e) => { a.name = e.target.value; this.touch(); });
-    el.querySelector(".save").addEventListener("click", () => this.save());
-    this.bindNum(el, "fps", (v) => { a.fps = v; });
-    this.bindNum(el, "gamma", (v) => { a.gamma = v; });
-    this.bindNum(el, "vheight", (v) => { this.view.height = v; }, false);
-    el.querySelector(".white").addEventListener("change", (e) => { a.white = e.target.checked; this.touch(); });
-    el.querySelector(".seam").addEventListener("change", (e) => { a.seamless = e.target.checked; this.touch(); });
-  }
-
-  numField(key, label, value, min, max, step) {
-    return `<div class="field"><label>${esc(label)}</label><div class="ctl"><input type="range" data-num="${key}" min="${min}" max="${max}" step="${step}" value="${value}"><span class="val" data-val="${key}">${value}</span></div></div>`;
-  }
-  bindNum(root, key, set, dirty = true) {
-    const inp = root.querySelector(`[data-num="${key}"]`), val = root.querySelector(`[data-val="${key}"]`);
-    if (!inp) return;
-    inp.addEventListener("input", () => { const v = Number(inp.value); val.textContent = String(v); set(v); if (dirty) this.touch(); });
-    inp.addEventListener("change", () => this.renderHeadFooter());
-  }
-  // The frame count and the fit-on-the-tree check depend on fps and durations.
-  renderHeadFooter() {
-    const d = this.shadowRoot.querySelector(".animhead details");
-    const open = d?.open;
-    this.renderHead();
-    if (open) this.shadowRoot.querySelector(".animhead details").open = true;
-    this.renderStatus();
-  }
-
-  renderScenes() {
-    const el = this.shadowRoot.querySelector(".scenes");
-    const s = this.scene;
-    el.innerHTML = `
-<div class="chips">
-  ${this.anim.scenes.map((x, i) => `<button class="chip ${i === this.sel.scene ? "sel" : ""}" data-scene="${i}">${esc(x.name || `Prizor ${i + 1}`)} · ${(+x.duration).toFixed(1)}s</button>`).join("")}
-  <button class="chip addscene">+ prizor</button>
+  ${a.scenes.length > 1 ? `<div class="wrap" style="margin-top:6px"><span class="muted" style="flex:0 0 64px">Prehod</span><span class="stepper"><button data-tr="-0.5">−</button><span>${(+(s.transition || 0)).toFixed(1)} s</span><button data-tr="0.5">+</button></span></div>` : ""}
+  <div class="wrap" style="margin-top:6px">
+    <button class="btn icon" data-sl title="Prej">${icon("mdi:chevron-left")}</button>
+    <button class="btn icon" data-sr title="Kasneje">${icon("mdi:chevron-right")}</button>
+    <button class="btn icon" data-sdup title="Podvoji prizor">${icon("mdi:content-copy")}</button>
+    <button class="btn icon danger" data-sdel title="Izbriši prizor" ${a.scenes.length < 2 ? "disabled" : ""}>${icon("mdi:delete-outline")}</button>
+    <button class="btn icon" data-undo title="Razveljavi" ${this.history.length ? "" : "disabled"}>${icon("mdi:undo")}</button>
+  </div>
 </div>
-<div class="row">
-  <input type="text" class="sname grow" value="${esc(s.name || "")}" aria-label="Ime prizora">
-  <button class="sm sl" title="Premakni prizor prej">⇠</button>
-  <button class="sm sr" title="Premakni prizor kasneje">⇢</button>
-  <button class="sm sdup" title="Podvoji">⧉</button>
-  <button class="sm sdel danger" title="Izbriši" ${this.anim.scenes.length < 2 ? "disabled" : ""}>✕</button>
+<div class="sec"><h3>Plasti<span class="sub">zgornja je spredaj · tapni za nastavitve</span></h3>
+  <div class="layers">${s.layers.map((l, i) => this.layerRow(l, i)).join("")}</div>
+  <button class="btn" data-addlayer style="margin-top:10px;width:100%">${icon("mdi:layers-plus")} Dodaj plast</button>
 </div>
-${this.numField("sdur", "Trajanje prizora (s)", s.duration, 0.5, 30, 0.5)}
-${this.numField("strans", "Prehod v naslednji prizor (s)", s.transition || 0, 0, 5, 0.1)}`;
+<details class="sec"><summary>${icon("mdi:cog-outline")} Nastavitve animacije</summary>
+  <div class="ctlrow"><label>Sličic/s</label><input type="range" data-fps min="5" max="25" step="1" value="${a.fps || 20}"><span class="val">${a.fps || 20}</span></div>
+  <div class="ctlrow"><label>Gama</label><input type="range" data-gamma min="1" max="3" step="0.1" value="${a.gamma || 2.2}"><span class="val">${a.gamma || 2.2}</span></div>
+  <label class="switch"><input type="checkbox" data-white ${a.white !== false ? "checked" : ""}> Bela LED za svetle barve</label><br>
+  <label class="switch"><input type="checkbox" data-seam ${a.seamless !== false ? "checked" : ""}> Brezšivna zanka</label>
+</details>
+${this.libraryHtml()}`;
+    el.querySelector("[data-name]").addEventListener("input", (e) => { a.name = e.target.value; this.dirty = true; this.renderActions(); });
     el.querySelectorAll("[data-scene]").forEach((b) => b.addEventListener("click", () => {
-      this.sel = { scene: +b.dataset.scene, layer: 0 };
-      this.open = new Set([0]);
-      // Jump the preview to the start of this scene.
-      const D = E.sceneDurations(this.anim);
+      this.sel.scene = +b.dataset.scene;
+      const D = E.sceneDurations(a);
       this.tPaused = D.slice(0, this.sel.scene).reduce((p, q) => p + q, 0) + 0.01;
       this.t0 = performance.now() - this.tPaused * 1000;
-      this.renderScenes(); this.renderLayers();
+      this.renderContent();
     }));
-    el.querySelector(".addscene").addEventListener("click", () => {
-      this.anim.scenes.push({ name: `Prizor ${this.anim.scenes.length + 1}`, duration: 5, transition: 1, layers: [E.newLayer("solid")] });
-      this.sel = { scene: this.anim.scenes.length - 1, layer: 0 }; this.open = new Set([0]);
-      this.touch(); this.renderScenes(); this.renderLayers(); this.renderHeadFooter();
-    });
-    el.querySelector(".sname").addEventListener("input", (e) => { s.name = e.target.value; this.touch(); });
-    el.querySelector(".sname").addEventListener("change", () => this.renderScenes());
-    const move = (d) => {
-      const i = this.sel.scene, j = i + d;
-      if (j < 0 || j >= this.anim.scenes.length) return;
-      const sc = this.anim.scenes; [sc[i], sc[j]] = [sc[j], sc[i]]; this.sel.scene = j; this.touch(); this.renderScenes();
-    };
-    el.querySelector(".sl").addEventListener("click", () => move(-1));
-    el.querySelector(".sr").addEventListener("click", () => move(1));
-    el.querySelector(".sdup").addEventListener("click", () => {
-      const c = clone(s); c.name = `${s.name || "Prizor"} (kopija)`;
-      this.anim.scenes.splice(this.sel.scene + 1, 0, c); this.sel.scene++; this.touch(); this.renderScenes(); this.renderLayers(); this.renderHeadFooter();
-    });
-    el.querySelector(".sdel").addEventListener("click", () => {
-      if (this.anim.scenes.length < 2 || !confirm(`Izbrišem prizor „${s.name}“?`)) return;
-      this.anim.scenes.splice(this.sel.scene, 1); this.sel = { scene: Math.max(0, this.sel.scene - 1), layer: 0 };
-      this.touch(); this.renderScenes(); this.renderLayers(); this.renderHeadFooter();
-    });
-    this.bindNum(el, "sdur", (v) => { s.duration = v; });
-    this.bindNum(el, "strans", (v) => { s.transition = v; });
-    el.querySelectorAll("input[type=range]").forEach((i) => i.addEventListener("change", () => { this.renderScenes(); this.renderHeadFooter(); }));
+    const edit = (fn) => { this.snapshot(); delete a.quick; fn(); this.changed(true); };
+    el.querySelector("[data-addscene]").addEventListener("click", () => edit(() => { a.scenes.push({ name: `Prizor ${a.scenes.length + 1}`, duration: 5, transition: 1, layers: [E.newLayer("solid")] }); this.sel.scene = a.scenes.length - 1; }));
+    el.querySelectorAll("[data-dur]").forEach((b) => b.addEventListener("click", () => edit(() => { s.duration = Math.max(0.5, Math.min(60, +s.duration + +b.dataset.dur)); })));
+    el.querySelectorAll("[data-tr]").forEach((b) => b.addEventListener("click", () => edit(() => { s.transition = Math.max(0, Math.min(s.duration * 0.9, +(s.transition || 0) + +b.dataset.tr)); })));
+    const move = (d) => { const i = this.sel.scene, j = i + d; if (j < 0 || j >= a.scenes.length) return; edit(() => { [a.scenes[i], a.scenes[j]] = [a.scenes[j], a.scenes[i]]; this.sel.scene = j; }); };
+    el.querySelector("[data-sl]").addEventListener("click", () => move(-1));
+    el.querySelector("[data-sr]").addEventListener("click", () => move(1));
+    el.querySelector("[data-sdup]").addEventListener("click", () => edit(() => { const c = clone(s); c.name = `${s.name || "Prizor"} 2`; a.scenes.splice(this.sel.scene + 1, 0, c); this.sel.scene++; }));
+    el.querySelector("[data-sdel]").addEventListener("click", () => { if (a.scenes.length > 1) edit(() => { a.scenes.splice(this.sel.scene, 1); this.sel.scene = Math.max(0, this.sel.scene - 1); }); });
+    el.querySelector("[data-undo]").addEventListener("click", () => this.undo());
+    el.querySelectorAll("[data-layer]").forEach((r) => r.addEventListener("click", (ev) => {
+      if (ev.target.closest("[data-eye]")) return;
+      this.openLayerSheet(+r.dataset.layer);
+    }));
+    el.querySelectorAll("[data-eye]").forEach((b) => b.addEventListener("click", () => edit(() => { const l = s.layers[+b.dataset.eye]; l.enabled = !l.enabled; })));
+    el.querySelector("[data-addlayer]").addEventListener("click", () => this.openAddSheet());
+    const num = (sel, set) => el.querySelector(sel).addEventListener("input", (e) => { set(Number(e.target.value)); e.target.nextElementSibling.textContent = e.target.value; this.changed(false); });
+    num("[data-fps]", (v) => { a.fps = v; });
+    num("[data-gamma]", (v) => { a.gamma = v; });
+    el.querySelector("[data-white]").addEventListener("change", (e) => { a.white = e.target.checked; this.changed(false); });
+    el.querySelector("[data-seam]").addEventListener("change", (e) => { a.seamless = e.target.checked; this.changed(false); });
+    this.bindLibrary(el);
   }
 
-  renderLayers() {
-    const el = this.shadowRoot.querySelector(".layers");
-    if (!el) return;
-    const layers = this.scene.layers;
-    el.innerHTML = `
-<div class="row" style="justify-content:space-between;margin:6px 0"><b>Plasti</b><span class="muted">spodnja je zadaj, zgornja spredaj</span></div>
-<div class="list" style="display:flex;flex-direction:column-reverse;gap:8px"></div>
-<details class="add" style="margin-top:8px"><summary>+ Dodaj plast</summary>
-  <div class="addmenu">${Object.entries(E.TYPES).map(([k, T]) => `<button data-add="${k}">${T.icon} ${esc(T.label)}</button>`).join("")}</div>
+  layerRow(l, i) {
+    const T = E.TYPES[l.type] || { label: l.type, icon: "?" };
+    const cols = (l.params.colors || (l.params.color ? [l.params.color] : [])).slice(0, 5);
+    const extra = l.type === "paint" ? `<span class="muted">${Object.keys(l.params.pixels || {}).length} LED</span>` : "";
+    return `<div class="lrow ${l.enabled ? "" : "off"}" data-layer="${i}">
+      <span class="nm"><span>${T.icon}</span>${esc(T.label)} <span class="dots">${cols.map((c) => `<i style="background:${esc(c)}"></i>`).join("")}</span>${extra}</span>
+      <button class="eye" data-eye="${i}" title="${l.enabled ? "Skrij" : "Pokaži"}">${icon(l.enabled ? "mdi:eye-outline" : "mdi:eye-off-outline")}</button>
+    </div>`;
+  }
+
+  libraryHtml() {
+    const i = this.info, cur = i.current || {};
+    const used = (i.max_capacity || 0) - (i.available_frames || 0);
+    const mine = i.animations || [];
+    return `
+<details class="sec"><summary>${icon("mdi:content-save-outline")} Shranjene v HA <span class="muted">(${mine.length})</span></summary>
+  ${mine.length ? mine.map((a) => `<div class="movie"><span class="mn">${esc(a.name)}${this.onTree(a) ? ` <span class="muted">· na smreki</span>` : ""}</span>
+    <button class="btn icon" data-open="${esc(a.id)}" title="Odpri">${icon("mdi:folder-open-outline")}</button>
+    <button class="btn icon danger" data-del="${esc(a.id)}" title="Izbriši iz HA">${icon("mdi:delete-outline")}</button></div>`).join("") : `<div class="muted">Še nič. „Prižgi na smreki“ animacijo tudi shrani.</div>`}
+</details>
+<details class="sec"><summary>${icon("mdi:pine-tree")} Na smreki <span class="muted">(${i.movies.length})</span></summary>
+  <div class="muted">Zasedeno ${used} od ${i.max_capacity} sličic</div>
+  <div class="bar"><i style="width:${Math.round((used / (i.max_capacity || 1)) * 100)}%"></i></div>
+  ${i.movies.map((m) => `<div class="movie ${cur.mode === "movie" && cur.id === m.id ? "cur" : ""}"><span class="mn">${esc(m.name)} <span class="muted">${(m.frames / (m.fps || 1)).toFixed(1)} s</span></span>
+    <button class="btn icon" data-play="${m.id}" title="Predvajaj na smreki">${icon("mdi:play")}</button></div>`).join("")}
+  <div class="muted" style="margin:10px 0">Twinkly ne zna izbrisati ene same animacije, samo vse naenkrat.</div>
+  <button class="btn danger" data-clearall>${icon("mdi:delete-sweep-outline")} Počisti vse na smreki</button>
 </details>`;
-    const list = el.querySelector(".list");
-    layers.forEach((layer, i) => {
-      const T = E.TYPES[layer.type];
-      const d = document.createElement("div");
-      d.className = `layer ${i === this.sel.layer ? "sel" : ""}`;
-      const isOpen = this.open.has(i);
-      const swatch = (layer.params.colors || (layer.params.color ? [layer.params.color] : [])).slice(0, 4).map((c) => `<span class="sw" style="background:${esc(c)}"></span>`).join("");
-      d.innerHTML = `
-<div class="lhead">
-  <input type="checkbox" class="en" ${layer.enabled ? "checked" : ""} aria-label="Vklopljena" style="width:22px;height:22px">
-  <div class="name">${T?.icon || "?"} ${esc(T?.label || layer.type)} ${swatch}${layer.type === "paint" ? `<span class="muted">${Object.keys(layer.params.pixels || {}).length} LED</span>` : ""}</div>
-  <button class="sm up" title="Naprej">▲</button>
-  <button class="sm dn" title="Nazaj">▼</button>
-  <button class="sm del danger" title="Izbriši">✕</button>
-</div>
-${isOpen ? `<div class="lbody">${this.paramsForm(layer)}</div>` : ""}`;
-      d.querySelector(".en").addEventListener("change", (e) => { layer.enabled = e.target.checked; this.touch(); });
-      d.querySelector(".name").addEventListener("click", () => {
-        this.sel.layer = i;
-        if (isOpen) this.open.delete(i); else this.open.add(i);
-        this.renderLayers();
-      });
-      d.querySelector(".up").addEventListener("click", () => this.moveLayer(i, 1));
-      d.querySelector(".dn").addEventListener("click", () => this.moveLayer(i, -1));
-      d.querySelector(".del").addEventListener("click", () => {
-        layers.splice(i, 1); this.open = new Set(); this.sel.layer = Math.max(0, i - 1); this.touch(); this.renderLayers();
-      });
-      if (isOpen) this.bindParams(d.querySelector(".lbody"), layer);
-      list.appendChild(d);
-    });
-    el.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => {
-      layers.push(E.newLayer(b.dataset.add));
-      this.sel.layer = layers.length - 1; this.open = new Set([this.sel.layer]);
-      if (b.dataset.add === "paint") { this.tool = "paint"; this.renderTools(); this.renderPainter(); }
-      this.touch(); this.renderLayers();
+  }
+
+  bindLibrary(el) {
+    el.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => this.openSaved(b.dataset.open)));
+    el.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
+      const a = this.info.animations.find((x) => x.id === b.dataset.del);
+      if (!confirm(`Izbrišem „${a?.name}“ iz HA? Na smreki ostane.`)) return;
+      try { await this.ws("twinkly3d/animation/delete", { animation_id: b.dataset.del }); if (this.anim.id === b.dataset.del) delete this.anim.id; await this.refresh(); }
+      catch (e) { this.toast(e.message || e.code, true); }
     }));
-  }
-
-  moveLayer(i, d) {
-    const L = this.scene.layers, j = i + d;
-    if (j < 0 || j >= L.length) return;
-    [L[i], L[j]] = [L[j], L[i]];
-    this.sel.layer = j; this.open = new Set([j]); this.touch(); this.renderLayers();
-  }
-
-  paramsForm(layer) {
-    const T = E.TYPES[layer.type];
-    const defs = [...(T?.params || []), ...E.COMMON_PARAMS.filter((c) => !(T?.modifier && c.k === "blend"))];
-    return defs.map((d) => {
-      const v = layer.params[d.k] ?? d.d;
-      const id = `p-${d.k}`;
-      switch (d.t) {
-        case "color": return `<div class="field"><label>${esc(d.label)}</label><div class="ctl"><input type="color" data-p="${d.k}" value="${esc(v)}"></div></div>`;
-        case "colors": return `<div class="field"><label>${esc(d.label)}</label><div class="ctl">${v.map((c, i) => `<input type="color" data-pc="${d.k}" data-i="${i}" value="${esc(c)}">`).join("")}<button class="sm" data-pcadd="${d.k}">+</button><button class="sm" data-pcdel="${d.k}" ${v.length < 2 ? "disabled" : ""}>−</button></div></div>`;
-        case "select": return `<div class="field"><label>${esc(d.label)}</label><div class="ctl"><select data-p="${d.k}">${d.options.map(([k, l]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div></div>`;
-        case "bool": return `<label class="row"><input type="checkbox" data-p="${d.k}" ${v ? "checked" : ""} style="width:22px;height:22px"> ${esc(d.label)}</label>`;
-        case "int": return `<div class="field"><label>${esc(d.label)}</label><div class="ctl"><input type="range" data-p="${d.k}" data-int="1" min="${d.min}" max="${d.max}" step="1" value="${v}"><span class="val" data-v="${d.k}">${v}</span></div></div>`;
-        default: return `<div class="field"><label>${esc(d.label)}</label><div class="ctl"><input type="range" data-p="${d.k}" min="${d.min}" max="${d.max}" step="${d.step}" value="${v}" id="${id}"><span class="val" data-v="${d.k}">${v}</span></div></div>`;
-      }
-    }).join("") + (layer.type === "paint" ? `<div class="muted">Barvaš z orodjem 🖌 desno spodaj na sliki smreke.</div>` : "");
-  }
-
-  bindParams(root, layer) {
-    const p = layer.params;
-    root.querySelectorAll("[data-p]").forEach((inp) => {
-      const k = inp.dataset.p;
-      const ev = inp.type === "checkbox" || inp.tagName === "SELECT" ? "change" : "input";
-      inp.addEventListener(ev, () => {
-        if (inp.type === "checkbox") p[k] = inp.checked;
-        else if (inp.type === "range") { p[k] = inp.dataset.int ? parseInt(inp.value, 10) : Number(inp.value); const v = root.querySelector(`[data-v="${k}"]`); if (v) v.textContent = inp.value; }
-        else p[k] = inp.value;
-        this.touch();
-      });
-      if (inp.type === "color") inp.addEventListener("change", () => this.renderLayers());
+    el.querySelectorAll("[data-play]").forEach((b) => b.addEventListener("click", async () => {
+      try { if (this.live) await this.setLive(false); Object.assign(this.info, await this.ws("twinkly3d/movie/play", { movie_id: +b.dataset.play })); this.renderStageOverlay(); this.renderContent(); }
+      catch (e) { this.toast(e.message || e.code, true); }
+    }));
+    el.querySelector("[data-clearall]")?.addEventListener("click", async () => {
+      const typed = prompt("To izbriše VSE animacije na smreki, tudi tiste iz aplikacije Twinkly. Shranjene v HA ostanejo in jih lahko znova naložiš.\n\nZa potrditev vpiši: IZBRIŠI");
+      if (typed !== "IZBRIŠI") return;
+      try { await this.ws("twinkly3d/movies/clear", { confirm: "DELETE ALL" }); await this.refresh(); this.toast("Smreka je počiščena."); }
+      catch (e) { this.toast(e.message || e.code, true); }
     });
-    root.querySelectorAll("[data-pc]").forEach((inp) => inp.addEventListener("input", () => { p[inp.dataset.pc][+inp.dataset.i] = inp.value; this.touch(); }));
-    root.querySelectorAll("[data-pcadd]").forEach((b) => b.addEventListener("click", () => { const a = p[b.dataset.pcadd]; a.push(a[a.length - 1] || "#ffffff"); this.touch(); this.renderLayers(); }));
-    root.querySelectorAll("[data-pcdel]").forEach((b) => b.addEventListener("click", () => { const a = p[b.dataset.pcdel]; if (a.length > 1) a.pop(); this.touch(); this.renderLayers(); }));
   }
 
-  renderStatus() {
-    const el = this.shadowRoot.querySelector(".status");
-    if (!el) return;
+  // ------------------------------------------------------------ sheets
+  openSheet(head, body, bind) {
+    const r = this.shadowRoot;
+    r.querySelector(".sheet .sh").innerHTML = head;
+    r.querySelector(".sheet .sb").innerHTML = body;
+    r.querySelector(".sheet").classList.add("open");
+    r.querySelector(".sheet-bg").classList.add("open");
+    r.querySelector(".sheet [data-close]")?.addEventListener("click", () => { this.closeSheet(); this.renderContent(); });
+    bind(r.querySelector(".sheet"));
+  }
+  closeSheet() {
+    const r = this.shadowRoot;
+    r.querySelector(".sheet")?.classList.remove("open");
+    r.querySelector(".sheet-bg")?.classList.remove("open");
+  }
+
+  openAddSheet() {
+    this.openSheet(
+      `<b>Dodaj plast</b><button class="btn icon" data-close title="Zapri">${icon("mdi:close")}</button>`,
+      `<div class="types">${Object.entries(E.TYPES).map(([k, T]) => `<button data-type="${k}"><span>${T.icon}</span>${esc(T.label)}</button>`).join("")}</div>`,
+      (sh) => sh.querySelectorAll("[data-type]").forEach((b) => b.addEventListener("click", () => {
+        this.snapshot();
+        delete this.anim.quick;
+        this.scene.layers.push(E.newLayer(b.dataset.type));
+        this.changed(true);
+        if (b.dataset.type === "paint") { this.setTab("paint"); return; }
+        this.openLayerSheet(this.scene.layers.length - 1);
+      })),
+    );
+  }
+
+  openLayerSheet(i, more = false) {
+    const layer = this.scene.layers[i];
+    if (!layer) return;
+    const T = E.TYPES[layer.type];
+    const common = E.COMMON_PARAMS.filter((c) => !(T.modifier && c.k === "blend"));
+    const body = (T.params.length ? T.params.map((d) => this.field(d, layer.params[d.k] ?? d.d)).join("") : `<div class="muted">Barvaš v zavihku Barvaj.</div>`) +
+      `<button class="btn" data-more style="margin:12px 0">${icon(more ? "mdi:chevron-up" : "mdi:chevron-down")} ${more ? "Manj" : "Več: prosojnost, mešanje, višina"}</button>` +
+      (more ? common.map((d) => this.field(d, layer.params[d.k] ?? d.d)).join("") : "");
+    this.openSheet(
+      `<b>${T.icon} ${esc(T.label)}</b>
+       <button class="btn icon" data-lup title="Naprej">${icon("mdi:arrow-up")}</button>
+       <button class="btn icon" data-ldn title="Nazaj">${icon("mdi:arrow-down")}</button>
+       <button class="btn icon danger" data-ldel title="Izbriši plast">${icon("mdi:delete-outline")}</button>
+       <button class="btn icon" data-close title="Končano">${icon("mdi:check")}</button>`,
+      body,
+      (sh) => {
+        const p = layer.params;
+        sh.querySelector("[data-more]").addEventListener("click", () => this.openLayerSheet(i, !more));
+        const moveL = (d) => { const L = this.scene.layers, j = i + d; if (j < 0 || j >= L.length) return; this.snapshot(); [L[i], L[j]] = [L[j], L[i]]; this.changed(true); this.openLayerSheet(j, more); };
+        sh.querySelector("[data-lup]").addEventListener("click", () => moveL(1));
+        sh.querySelector("[data-ldn]").addEventListener("click", () => moveL(-1));
+        sh.querySelector("[data-ldel]").addEventListener("click", () => { this.snapshot(); this.scene.layers.splice(i, 1); this.closeSheet(); this.changed(true); });
+        let snap = false;
+        const touch = () => { if (!snap) { this.snapshot(); snap = true; delete this.anim.quick; } };
+        sh.querySelectorAll("[data-p]").forEach((inp) => {
+          const k = inp.dataset.p;
+          const ev = inp.type === "checkbox" || inp.tagName === "SELECT" ? "change" : "input";
+          inp.addEventListener(ev, () => {
+            touch();
+            if (inp.type === "checkbox") p[k] = inp.checked;
+            else if (inp.type === "range") { p[k] = inp.dataset.int ? parseInt(inp.value, 10) : Number(inp.value); const v = sh.querySelector(`[data-v="${k}"]`); if (v) v.textContent = fmt(inp.value, inp.dataset.step || 1); }
+            else { p[k] = inp.value; if (inp.type === "color") inp.parentElement.style.background = inp.value; }
+            this.changed(false);
+          });
+        });
+        sh.querySelectorAll("[data-pc]").forEach((inp) => inp.addEventListener("input", () => { touch(); p[inp.dataset.pc][+inp.dataset.i] = inp.value; inp.parentElement.style.background = inp.value; this.changed(false); }));
+        sh.querySelectorAll("[data-pcadd]").forEach((b) => b.addEventListener("click", () => { touch(); const a = p[b.dataset.pcadd]; a.push(PALETTE[(a.length * 3) % PALETTE.length]); this.changed(false); this.openLayerSheet(i, more); }));
+        sh.querySelectorAll("[data-pcdel]").forEach((b) => b.addEventListener("click", () => { touch(); const a = p[b.dataset.pcdel]; if (a.length > 1) a.pop(); this.changed(false); this.openLayerSheet(i, more); }));
+      },
+    );
+  }
+
+  field(d, v) {
+    switch (d.t) {
+      case "color": return `<div class="ctlrow"><label>${esc(d.label)}</label><label class="sw" style="background:${esc(v)}"><input type="color" data-p="${d.k}" value="${esc(v)}"></label></div>`;
+      case "colors": return `<div class="sec"><div class="muted" style="margin-bottom:6px">${esc(d.label)}</div><div class="swatches">${v.map((c, i) => `<label class="sw" style="background:${esc(c)}"><input type="color" data-pc="${d.k}" data-i="${i}" value="${esc(c)}"></label>`).join("")}
+        <button class="sw add" data-pcadd="${d.k}" title="Dodaj barvo">${icon("mdi:plus")}</button>${v.length > 1 ? `<button class="sw rem" data-pcdel="${d.k}" title="Odstrani barvo">${icon("mdi:minus")}</button>` : ""}</div></div>`;
+      case "select": return `<div class="ctlrow"><label>${esc(d.label)}</label><select data-p="${d.k}">${d.options.map(([k, l]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>`;
+      case "bool": return `<label class="switch"><input type="checkbox" data-p="${d.k}" ${v ? "checked" : ""}> ${esc(d.label)}</label>`;
+      case "int": return `<div class="ctlrow"><label>${esc(d.label)}</label><input type="range" data-p="${d.k}" data-int="1" min="${d.min}" max="${d.max}" step="1" value="${v}"><span class="val" data-v="${d.k}">${v}</span></div>`;
+      default: return `<div class="ctlrow"><label>${esc(d.label)}</label><input type="range" data-p="${d.k}" data-step="${d.step}" min="${d.min}" max="${d.max}" step="${d.step}" value="${v}"><span class="val" data-v="${d.k}">${fmt(v, d.step)}</span></div>`;
+    }
+  }
+
+  // ------------------------------------------------------------ actions
+  renderActions() {
+    const el = this.shadowRoot.querySelector(".actionbar");
+    if (!el || !this.info) return;
+    if (this.busy) {
+      el.innerHTML = `<button class="btn primary progress" disabled><i style="width:${Math.round(this.busy.p * 100)}%"></i>${esc(this.busy.label)}</button>`;
+      return;
+    }
     const frames = E.frameCount(this.anim);
     const free = Math.max(0, (this.info.available_frames || 0) - 3);
     const fits = frames <= free;
+    const saved = this.anim.id && !this.dirty ? (this.info.animations || []).find((a) => a.id === this.anim.id) : null;
+    const onTree = this.onTree(saved);
     el.innerHTML = `
-<div class="row" style="margin-top:10px">
-  <button class="upload primary grow" ${this.busy || !fits ? "disabled" : ""}>⬆ Naloži na smreko (${frames} sličic)</button>
-</div>
-${!fits ? `<div class="err">Ne gre na smreko: potrebuje ${frames} sličic, prostih je ${free}. Skrajšaj animacijo, znižaj sličice na sekundo ali počisti smreko.</div>` : ""}
-${this.busy ? `<div class="muted">${esc(this.busy.label)}</div><div class="bar"><i style="width:${Math.round(this.busy.p * 100)}%"></i></div>` : ""}
-${this.msg ? `<div class="${this.msg.err ? "err" : "ok"}">${esc(this.msg.err || this.msg.ok)}</div>` : ""}`;
-    el.querySelector(".upload").addEventListener("click", () => this.upload());
+      <button class="btn icon" data-save title="Shrani v HA">${icon(this.dirty ? "mdi:content-save-edit-outline" : "mdi:content-save-outline")}</button>
+      <button class="btn primary" data-up ${fits || onTree ? "" : "disabled"}>${icon(onTree ? "mdi:play" : "mdi:upload")} ${onTree ? "Predvajaj na smreki" : fits ? "Prižgi na smreki" : `Predolga: ${frames} od ${free} sličic`}</button>`;
+    el.querySelector("[data-save]").addEventListener("click", () => this.save(true));
+    el.querySelector("[data-up]").addEventListener("click", () => (onTree ? this.playMovie(onTree, saved.name) : this.upload()));
   }
 
-  renderDevice() {
-    const el = this.shadowRoot.querySelector(".device");
-    if (!el) return;
-    const i = this.info;
-    const cur = i.current || {};
-    const used = (i.max_capacity || 0) - (i.available_frames || 0);
-    el.innerHTML = `
-<details style="margin-top:10px">
-  <summary>Na smreki: ${i.movies.length} animacij · zasedeno ${used}/${i.max_capacity || "?"} sličic</summary>
-  <div class="bar" style="margin:4px 0 8px"><i style="width:${Math.round((used / (i.max_capacity || 1)) * 100)}%"></i></div>
-  ${i.movies.map((m) => `<div class="movie ${cur.mode === "movie" && cur.id === m.id ? "cur" : ""}"><span class="mn">${esc(m.name)} <span class="muted">${m.frames} sl. @ ${m.fps} fps</span></span><button class="sm" data-play="${m.id}">▶</button></div>`).join("")}
-  <div class="muted" style="margin:8px 0">Twinkly ne zna izbrisati posamezne animacije, samo vse naenkrat.</div>
-  <div class="row">
-    <button class="danger clear">Počisti vse animacije na smreki</button>
-    <button class="reload">Osveži</button>
-  </div>
-  ${this.anim.id ? `<div class="row" style="margin-top:8px"><button class="danger delanim">Izbriši „${esc(this.anim.name)}“ iz HA</button></div>` : ""}
-</details>`;
-    el.querySelectorAll("[data-play]").forEach((b) => b.addEventListener("click", async () => {
-      try { if (this.live) await this.setLive(false); Object.assign(this.info, await this.ws("twinkly3d/movie/play", { movie_id: +b.dataset.play })); this.renderDevice(); }
-      catch (e) { this.flash({ err: e.message || e.code }); }
-    }));
-    el.querySelector(".reload").addEventListener("click", () => this.refresh());
-    el.querySelector(".clear").addEventListener("click", async () => {
-      const typed = prompt("To izbriše VSE animacije na smreki, tudi tiste iz aplikacije Twinkly (Molten Rainbow, Rainbow …). Shranjene animacije v HA ostanejo in jih lahko znova naložiš.\n\nZa potrditev vpiši: IZBRIŠI");
-      if (typed !== "IZBRIŠI") return;
-      try { Object.assign(this.info, await this.ws("twinkly3d/movies/clear", { confirm: "DELETE ALL" })); await this.refresh(); this.flash({ ok: "Smreka je počiščena." }); }
-      catch (e) { this.flash({ err: e.message || e.code }); }
-    });
-    el.querySelector(".delanim")?.addEventListener("click", async () => {
-      if (!confirm(`Izbrišem „${this.anim.name}“ iz HA? Animacija na smreki ostane.`)) return;
-      try { await this.ws("twinkly3d/animation/delete", { animation_id: this.anim.id }); delete this.anim.id; this.dirty = true; await this.refresh(); }
-      catch (e) { this.flash({ err: e.message || e.code }); }
-    });
+  async playMovie(m, name) {
+    try {
+      if (this.live) await this.setLive(false);
+      Object.assign(this.info, await this.ws("twinkly3d/movie/play", { movie_id: m.id }));
+      this.renderStageOverlay();
+      this.toast(`Na smreki: ${name}`);
+    } catch (e) { this.toast(e.message || e.code, true); }
   }
 
-  renderAll() { this.renderHead(); this.renderScenes(); this.renderLayers(); this.renderStatus(); this.renderDevice(); this.renderPainter(); }
-
-  async refresh() {
-    try { this.info = await this.ws("twinkly3d/info"); } catch (e) { this.flash({ err: e.message || e.code }); return; }
-    this.renderHead(); this.renderStatus(); this.renderDevice();
+  async refresh(quiet = false) {
+    try { this.info = await this.ws("twinkly3d/info"); }
+    catch (e) { if (!quiet) this.toast(e.message || e.code, true); return; }
+    this.renderStageOverlay();
+    // A periodic refresh must not rebuild a panel under the user's finger.
+    if (!quiet) this.renderContent();
+    this.renderActions();
   }
 
-  // ---------------------------------------------------------- save/upload
-  async save() {
-    if (!this.anim.name?.trim()) { this.flash({ err: "Animacija potrebuje ime." }); return null; }
+  async save(announce) {
+    if (!this.anim.name?.trim()) this.anim.name = "Animacija";
     try {
       const saved = await this.ws("twinkly3d/animation/save", { animation: this.anim });
       this.anim.id = saved.id;
       this.anim.movie_uid = saved.movie_uid;
       this.dirty = false;
-      await this.refresh();
-      this.flash({ ok: `Shranjeno: ${saved.name}` });
+      await this.refresh(true);
+      if (this.tab === "effects") this.renderContent();
+      if (announce) this.toast(`Shranjeno: ${saved.name}`);
       return saved;
-    } catch (e) { this.flash({ err: `Ni shranjeno: ${e.message || e.code}` }); return null; }
+    } catch (e) { this.toast(`Ni shranjeno: ${e.message || e.code}`, true); return null; }
   }
 
   async upload() {
     if (this.busy) return;
-    const saved = await this.save();
+    const saved = await this.save(false);
     if (!saved) return;
-    const wasLive = this.live;
     try {
-      if (wasLive) await this.setLive(false);
-      this.busy = { label: "Računam sličice…", p: 0 }; this.renderStatus();
-      const movie = await E.renderMovie(this.anim, this.L, { bytesPerLed: this.info.bytes_per_led }, (p) => { this.busy.p = p * 0.5; this.renderStatus(); });
+      if (this.live) await this.setLive(false);
+      this.busy = { label: "Pripravljam…", p: 0 }; this.renderActions();
+      const movie = await E.renderMovie(this.anim, this.L, { bytesPerLed: this.info.bytes_per_led }, (p) => { this.busy.p = p * 0.5; this.renderActions(); });
       const begin = await this.ws("twinkly3d/upload/begin", { name: this.anim.name.slice(0, 32), fps: movie.fps, frames: movie.frames, animation_id: saved.id });
       const n = Math.ceil(movie.data.length / CHUNK);
       for (let i = 0; i < n; i++) {
-        this.busy = { label: `Pošiljam na smreko… ${i + 1}/${n}`, p: 0.5 + (0.45 * i) / n }; this.renderStatus();
+        this.busy = { label: "Pošiljam na smreko…", p: 0.5 + (0.45 * i) / n }; this.renderActions();
         await this.ws("twinkly3d/upload/chunk", { upload_id: begin.upload_id, index: i, data: b64(movie.data.subarray(i * CHUNK, (i + 1) * CHUNK)) });
       }
-      this.busy = { label: "Smreka zapisuje…", p: 0.97 }; this.renderStatus();
+      this.busy = { label: "Smreka zapisuje…", p: 0.97 }; this.renderActions();
       const res = await this.ws("twinkly3d/upload/commit", { upload_id: begin.upload_id });
       this.busy = null;
-      await this.refresh();
-      this.flash({ ok: res.movie ? `Na smreki: „${res.movie.name}“ se predvaja.` : "Naloženo." });
+      await this.refresh(true);
+      if (this.tab === "effects") this.renderContent();
+      this.toast(res.movie ? `Na smreki: ${res.movie.name}` : "Naloženo.");
     } catch (e) {
       this.busy = null;
-      this.flash({ err: `Nalaganje ni uspelo: ${e.message || e.code || e}` });
+      this.renderActions();
+      this.toast(`Ni šlo na smreko: ${e.message || e.code || e}`, true);
     }
   }
 }

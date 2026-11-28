@@ -539,3 +539,64 @@ export const PRESETS = {
 export function blankAnimation() {
   return { name: "Nova animacija", fps: 20, gamma: 2.2, white: true, loop: true, seamless: true, scenes: [scene("Prizor 1", 5, [L_("solid", { color: "#ff3000" })], 0)] };
 }
+
+// ------------------------------------------------------------ quick effects
+// The "Efekti" tab: one tap, then only colours, speed (0..1) and one "amount".
+// build() maps those three onto a full animation, so a quick effect can be
+// opened in the advanced editor and refined like any other.
+const sp = (s, lo, hi) => lo + (hi - lo) * s;   // speed 0..1 -> unit range
+
+export const QUICK = [
+  { id: "spiral", name: "Spirala", icon: "mdi:rotate-3d-variant", colors: ["#ff0000", "#00b030"], maxColors: 4, speed: 0.4,
+    amount: { label: "Pasovi", min: 1, max: 6, step: 1, d: 2 },
+    build: (q) => [L_("spiral", { colors: q.colors, bands: q.amount, turns: 1.5, speed: sp(q.speed, 0.05, 0.8) })] },
+  { id: "rainbow", name: "Mavrica", icon: "mdi:looks", speed: 0.4,
+    amount: { label: "Ponovitve", min: 1, max: 4, step: 1, d: 1 },
+    build: (q) => [L_("rainbow", { axis: "a", repeat: q.amount, speed: sp(q.speed, 0.05, 0.8) })] },
+  { id: "snow", name: "Sneženje", icon: "mdi:snowflake", colors: ["#001a40", "#ffffff"], maxColors: 2, colorLabels: ["Nebo", "Sneg"], speed: 0.35,
+    amount: { label: "Snežinke", min: 10, max: 80, step: 5, d: 40 },
+    build: (q) => [L_("solid", { color: q.colors[0] }), L_("snow", { color: q.colors[1] || "#ffffff", count: q.amount, size: 0.26, speed: sp(q.speed, 0.1, 0.9) })] },
+  { id: "fire", name: "Ogenj", icon: "mdi:fire", speed: 0.4,
+    amount: { label: "Višina plamenov", min: 0.3, max: 1.5, step: 0.1, d: 0.8 },
+    build: (q) => [L_("fire", { height: q.amount, speed: sp(q.speed, 0.3, 3) })] },
+  { id: "sparkle", name: "Iskrice", icon: "mdi:creation", colors: ["#ffd9a0", "#ffffff"], maxColors: 2, colorLabels: ["Podlaga", "Iskrice"], speed: 0.5,
+    amount: { label: "Gostota", min: 0.02, max: 0.3, step: 0.01, d: 0.06 },
+    build: (q) => [L_("solid", { color: q.colors[0] }), L_("sparkle", { color: q.colors[1] || "#ffffff", density: q.amount, duration: sp(1 - q.speed, 0.15, 1.2), blend: "add" })] },
+  { id: "scanner", name: "Skener", icon: "mdi:arrow-split-horizontal", colors: ["#100020", "#00e5ff"], maxColors: 2, colorLabels: ["Podlaga", "Žarek"], speed: 0.4,
+    amount: { label: "Debelina", min: 0.04, max: 0.4, step: 0.02, d: 0.12 },
+    build: (q) => [L_("solid", { color: q.colors[0] }), L_("plane", { color: q.colors[1] || "#ffffff", width: q.amount, speed: sp(q.speed, 0.1, 1.2) })] },
+  { id: "waves", name: "Valovi", icon: "mdi:waves", colors: ["#200800", "#ffb000"], maxColors: 2, colorLabels: ["Podlaga", "Val"], speed: 0.4,
+    amount: { label: "Število valov", min: 1, max: 5, step: 1, d: 3 },
+    build: (q) => [L_("solid", { color: q.colors[0] }), L_("pulse", { color: q.colors[1] || "#ffffff", ch: 0.15, rings: q.amount, speed: sp(q.speed, 0.1, 1.2) })] },
+  { id: "gradient", name: "Prehod", icon: "mdi:gradient-vertical", colors: ["#ff0000", "#ffaa00", "#0044ff"], maxColors: 5, speed: 0.3,
+    amount: { label: "Ponovitve", min: 1, max: 4, step: 1, d: 1 },
+    build: (q) => [L_("gradient", { colors: q.colors, axis: "h", repeat: q.amount, speed: sp(q.speed, 0, 0.6) })] },
+  { id: "chase", name: "Tek po žici", icon: "mdi:run-fast", colors: ["#ff0000", "#ffffff", "#00c040"], maxColors: 5, speed: 0.4,
+    amount: { label: "Dolžina vzorca", min: 5, max: 60, step: 5, d: 20 },
+    build: (q) => [L_("chase", { colors: q.colors, repeat: q.amount, speed: sp(q.speed, 0.05, 1.5) })] },
+  { id: "blink", name: "Utripanje", icon: "mdi:flash", colors: ["#ff2000"], maxColors: 1, speed: 0.3,
+    amount: { label: "Delež prižganosti", min: 0.2, max: 0.8, step: 0.1, d: 0.5 },
+    // Half the LEDs on while the other half is off: a modifier dims what is
+    // under it, so a second colour layer would only ever cover the first.
+    build: (q) => [L_("solid", { color: q.colors[0] }), L_("blink", { speed: sp(q.speed, 0.3, 4), duty: q.amount, alternate: true })] },
+  { id: "breathe", name: "Dihanje", icon: "mdi:weather-night", colors: ["#ff6a00"], maxColors: 1, speed: 0.3,
+    amount: { label: "Najtemneje", min: 0, max: 0.8, step: 0.05, d: 0.15 },
+    build: (q) => [L_("solid", { color: q.colors[0] }), L_("breathe", { min: q.amount, speed: sp(q.speed, 0.1, 1) })] },
+  { id: "solid", name: "Ena barva", icon: "mdi:circle", colors: ["#ffd9a0"], maxColors: 1, speed: null, amount: null,
+    build: (q) => [L_("solid", { color: q.colors[0] })] },
+];
+
+export function quickDefaults(def) {
+  return { id: def.id, colors: [...(def.colors || [])], speed: def.speed ?? 0.5, amount: def.amount ? def.amount.d : null };
+}
+
+// A quick effect as a full animation.  Length is chosen so the loop is clean
+// and short enough to leave room on the tree: 6 s, 20 fps = 120 frames.
+export function quickAnimation(q) {
+  const def = QUICK.find((d) => d.id === q.id) || QUICK[0];
+  return {
+    name: def.name, fps: 20, gamma: 2.2, white: true, loop: true, seamless: true,
+    quick: { ...q },
+    scenes: [{ name: def.name, duration: def.speed == null ? 1 : 6, transition: 0, layers: def.build(q) }],
+  };
+}

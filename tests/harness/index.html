@@ -1,7 +1,19 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>twinkly3d card harness</title>
-<style>body{margin:0;background:#111;color:#eee;font-family:system-ui,sans-serif} .p{max-width:1400px;margin:0 auto;padding:8px}</style>
+<style>
+body{margin:0;background:#111;color:#e1e1e1;font-family:Roboto,system-ui,sans-serif;
+ --card-background-color:#1c1c1c; --secondary-background-color:#282828; --primary-color:#03a9f4; --text-primary-color:#fff;
+ --primary-text-color:#e1e1e1; --secondary-text-color:#9b9b9b; --divider-color:rgba(225,225,225,.12); --error-color:#db4437; --header-height:56px}
+.p{padding:8px}
+ha-card{display:block;background:var(--card-background-color);border-radius:12px}
+ha-icon{display:inline-flex;width:24px;height:24px;align-items:center;justify-content:center;font-size:11px;font-weight:700;opacity:.85}
+</style>
+<script>
+// stand-in for HA's ha-icon: shows a short glyph so layout can be judged
+const G={"mdi:auto-fix":"✦","mdi:brush":"🖌","mdi:tune-variant":"⚙","mdi:pine-tree":"🌲","mdi:broadcast":"◉","mdi:play":"▶","mdi:pause":"❚❚","mdi:rotate-left":"⟲","mdi:rotate-right":"⟳","mdi:plus":"+","mdi:minus":"−","mdi:eraser":"⌫","mdi:undo":"↶","mdi:format-color-fill":"▣","mdi:delete-outline":"🗑","mdi:upload":"⬆","mdi:content-save-outline":"💾","mdi:content-save-edit-outline":"💾","mdi:chevron-left":"‹","mdi:chevron-right":"›","mdi:content-copy":"⧉","mdi:layers-plus":"＋","mdi:cog-outline":"⚙","mdi:eye-outline":"👁","mdi:eye-off-outline":"–","mdi:close":"✕","mdi:check":"✓","mdi:arrow-up":"↑","mdi:arrow-down":"↓","mdi:chevron-down":"⌄","mdi:chevron-up":"⌃","mdi:folder-open-outline":"📂","mdi:delete-sweep-outline":"🗑"};
+customElements.define("ha-icon",class extends HTMLElement{connectedCallback(){this.textContent=G[this.getAttribute("icon")]||"•"}});
+</script>
 </head><body><div class="p"><twinkly3d-card id="c"></twinkly3d-card></div>
 <script type="module">
 import "/custom_components/twinkly3d/frontend/twinkly3d-card.js";
@@ -18,12 +30,12 @@ const connection = { async sendMessagePromise(m) {
   state.log.push(m.type);
   switch (m.type) {
     case "twinkly3d/info": return info();
-    case "twinkly3d/animation/save": { const a = structuredClone(m.animation); a.id = a.id || "A" + (state.animations.length+1); state.animations = state.animations.filter(x=>x.id!==a.id).concat([a]); return a; }
+    case "twinkly3d/animation/save": { const a = structuredClone(m.animation); a.id = a.id || "A" + (state.animations.length+1); a.movie_uid = (state.animations.find(x => x.id === a.id) || {}).movie_uid; state.animations = state.animations.filter(x=>x.id!==a.id).concat([a]); return a; }
     case "twinkly3d/rt/frame": state.rtFrames = (state.rtFrames||0)+1; state.lastFrameLen = atob(m.data).length; return null;
     case "twinkly3d/rt/stop": state.rtStopped = true; return null;
     case "twinkly3d/upload/begin": state.uploads.u = {meta:m, got:0}; return {upload_id:"u"};
     case "twinkly3d/upload/chunk": state.uploads.u.got += atob(m.data).length; return {};
-    case "twinkly3d/upload/commit": { const u = state.uploads.u; const mv = {id: state.movies.length, name: u.meta.name, frames: u.meta.frames, fps: u.meta.fps}; state.movies.push(mv); state.available_frames -= u.meta.frames + 3; state.current = {mode:"movie", id: mv.id}; state.uploadedBytes = u.got; return {movie: mv, ...info()}; }
+    case "twinkly3d/upload/commit": { const u = state.uploads.u; const mv = {id: state.movies.length, name: u.meta.name, frames: u.meta.frames, fps: u.meta.fps, unique_id: "U" + state.movies.length}; state.movies.push(mv); const an = state.animations.find(x => x.id === u.meta.animation_id); if (an) an.movie_uid = mv.unique_id; state.available_frames -= u.meta.frames + 3; state.current = {mode:"movie", id: mv.id}; state.uploadedBytes = u.got; return {movie: mv, ...info()}; }
     case "twinkly3d/movie/play": state.current = {mode:"movie", id:m.movie_id}; return info();
     default: throw {code:"unknown", message:m.type};
   }

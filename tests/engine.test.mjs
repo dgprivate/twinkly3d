@@ -94,3 +94,23 @@ test("a layer outside its height band leaves the LED alone", () => {
     assert.equal(green, L.h[i] >= 0.5, `led ${i} h=${L.h[i]}`);
   }
 });
+
+test("every quick effect builds a valid, seamless animation at both speed ends", () => {
+  const diff = (x, y) => { let d = 0; for (let j = 0; j < x.length; j++) d += Math.abs(x[j] - y[j]); return d / x.length; };
+  for (const def of E.QUICK) {
+    for (const speed of [0, 0.5, 1]) {
+      const q = { ...E.quickDefaults(def), speed };
+      const a = E.quickAnimation(q);
+      const frames = E.frameCount(a);
+      assert.ok(frames <= 120, `${def.id}: ${frames} frames`);
+      const f0 = E.renderFrame(a, L, 0);
+      for (const v of f0) assert.ok(Number.isFinite(v) && v >= -1e-6 && v <= 1 + 1e-6, def.id);
+      // The seam may be as large as the largest ordinary step (a blink
+      // switching on is a big step), never larger.
+      let maxStep = 0;
+      for (let f = 1; f < frames; f++) maxStep = Math.max(maxStep, diff(E.renderFrame(a, L, (f - 1) / a.fps), E.renderFrame(a, L, f / a.fps)));
+      const seam = diff(E.renderFrame(a, L, (frames - 1) / a.fps), f0);
+      assert.ok(seam <= maxStep * 1.05 + 1e-3, `${def.id} speed ${speed}: seam ${seam} vs largest step ${maxStep}`);
+    }
+  }
+});
