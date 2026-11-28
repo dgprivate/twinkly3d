@@ -24,7 +24,11 @@ import aiohttp
 _LOGGER = logging.getLogger(__name__)
 
 RT_PORT = 7777
-RT_LEDS_PER_PACKET = 300  # ttls RT_PAYLOAD_MAX_LIGHTS
+# Protocol v3 carries at most 900 bytes of LED data per packet.  ttls sends
+# 300 LEDs a packet, which is 900 bytes only for RGB; on this RGBW tree it
+# made 1200-byte packets and the live preview lit only part of the tree
+# (reported 2026-11-28).  So the limit is in bytes: 225 LEDs for RGBW.
+RT_MAX_PAYLOAD = 900
 TIMEOUT = aiohttp.ClientTimeout(total=15)
 UPLOAD_TIMEOUT = aiohttp.ClientTimeout(total=120)
 
@@ -213,7 +217,7 @@ class TwinklyDevice:
             self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             self._sock.setblocking(False)
         bpl = self.bytes_per_led
-        step = RT_LEDS_PER_PACKET * bpl
+        step = (RT_MAX_PAYLOAD // bpl) * bpl
         for i, off in enumerate(range(0, len(frame), step)):
             header = b"\x03" + self._token_raw + b"\x00\x00" + bytes([i])
             try:
